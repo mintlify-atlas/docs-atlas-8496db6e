@@ -1,0 +1,390 @@
+---
+title: UI Architecture
+description: Understanding Nvim's UI architecture and implementation patterns
+---
+
+Nvim's UI is implemented as an external process that communicates with the Nvim core via the MessagePack-RPC protocol. This architecture enables multiple UI implementations while keeping the core editor logic separate.
+
+## Architecture Overview
+
+### Separation of Concerns
+
+Nvim uses a client-server architecture where:
+
+- **Nvim Core:** Handles all editing logic, buffers, syntax, and business logic
+- **UI Client:** Handles display, input, and user interaction
+- **RPC Channel:** MessagePack-RPC communication layer
+
+```
+┌─────────────────┐
+│   UI Client     │  (Display, Input, Events)
+│  (External)     │
+└────────┬────────┘
+         │ MessagePack-RPC
+         │ (UI Events & API Calls)
+         ▼
+┌─────────────────┐
+│   Nvim Core     │  (Editing Logic, Buffers)
+│   (Headless)    │
+└─────────────────┘
+```
+
+### Benefits of External UI
+
+<CardGroup cols={2}>
+  <Card title="Language Freedom" icon="code">
+    Build UIs in any language with MessagePack support (C++, Rust, Python, etc.)
+  </Card>
+  <Card title="Native Integration" icon="desktop">
+    Use platform-native UI frameworks for better OS integration
+  </Card>
+  <Card title="Isolation" icon="shield">
+    UI crashes don't affect the editor core - your work is safe
+  </Card>
+  <Card title="Multiple UIs" icon="window-restore">
+    Attach multiple UIs to the same Nvim instance simultaneously
+  </Card>
+</CardGroup>
+
+## UI Protocol
+
+### Starting Nvim for UI Development
+
+External UIs start Nvim in headless mode with the `--embed` flag:
+
+```bash
+# Start Nvim for external UI
+nvim --embed
+```
+
+Alternatively, connect to an existing Nvim instance:
+
+```bash
+# Start Nvim with TCP socket
+nvim --listen 127.0.0.1:6666
+
+# Or with named pipe (default)
+nvim --listen /tmp/nvim.sock
+```
+
+### UI Attachment
+
+<Steps>
+  <Step title="Start or connect to Nvim">
+    Launch Nvim with `--embed` or connect to an existing instance via socket.
+    
+    ```python
+    from pynvim import attach
+    nvim = attach('child', argv=['nvim', '--embed'])
+    ```
+  </Step>
+
+  <Step title="Attach UI with capabilities">
+    Call `nvim_ui_attach()` to register as a UI and specify capabilities.
+    
+    ```python
+    nvim.ui_attach(
+        width=80,      # Terminal columns
+        height=24,     # Terminal rows
+        rgb=True,      # Use RGB colors (not terminal colors)
+        options={
+            'ext_linegrid': True,    # Line-based grid updates
+            'ext_multigrid': True,   # Multiple grid support
+            'ext_popupmenu': True,   # External popup menu
+            'ext_messages': True,    # External messages
+        }
+    )
+    ```
+  </Step>
+
+  <Step title="Handle UI events">
+    Process UI events sent by Nvim as RPC notifications.
+    
+    ```python
+    def on_notification(method, args):
+        if method == 'redraw':
+            for event in args:
+                event_name = event[0]
+                for params in event[1:]:
+                    handle_redraw_event(event_name, params)
+    ```
+  </Step>
+
+  <Step title="Send input to Nvim">
+    Forward user input to Nvim using `nvim_input()` or `nvim_input_mouse()`.
+    
+    ```python
+    # Send keyboard input
+    nvim.input('iHello<Esc>')
+    
+    # Send mouse input
+    nvim.input_mouse('left', 'press', '', 0, 5, 10)
+    ```
+  </Step>
+</Steps>
+
+## UI Events
+
+### Redraw Events
+
+Nvim sends `redraw` notifications containing batches of UI events. The UI must handle these events to update the display.
+
+**Core Events:**
+
+```
+redraw
+├── grid_line         # Update grid cells with text
+├── grid_cursor_goto  # Move cursor position
+├── grid_scroll       # Scroll grid region
+├── grid_resize       # Resize grid dimensions
+├── grid_clear        # Clear grid
+├── hl_attr_define    # Define highlight attributes
+├── mode_info_set     # Set mode information (cursor shape)
+├── mode_change       # Change current mode
+└── flush             # Complete redraw batch
+```
+
+### Event Example: grid_line
+
+The `grid_line` event updates grid cells with text:
+
+```python
+def handle_grid_line(grid, row, col_start, cells):
+    """
+    Args:
+        grid: Grid identifier
+        row: Row number (0-based)
+        col_start: Starting column
+        cells: List of [text, hl_id, repeat] tuples
+    """
+    col = col_start
+    for cell in cells:
+        text = cell[0]
+        hl_id = cell[1] if len(cell) > 1 else 0
+        repeat = cell[2] if len(cell) > 2 else 1
+        
+        for _ in range(repeat):
+            draw_cell(grid, row, col, text, hl_id)
+            col += 1
+```
+
+### Extended UI Capabilities
+
+Nvim supports optional UI extensions for advanced features:
+
+<CardGroup cols={2}>
+  <Card title="ext_linegrid" icon="grid">
+    Line-based grid protocol (recommended)
+  </Card>
+  <Card title="ext_multigrid" icon="window-restore">
+    Multiple grid support for floating windows
+  </Card>
+  <Card title="ext_popupmenu" icon="list">
+    External popup menu rendering
+  </Card>
+  <Card title="ext_messages" icon="message">
+    External message/cmdline display
+  </Card>
+  <Card title="ext_tabline" icon="bars">
+    External tabline rendering
+  </Card>
+  <Card title="ext_cmdline" icon="terminal">
+    External command-line rendering
+  </Card>
+</CardGroup>
+
+## Implementation Patterns
+
+### Grid Management
+
+Modern UIs should use the `ext_linegrid` protocol:
+
+```python
+class Grid:
+    def __init__(self, width, height):
+        self.width = width
+        self.height = height
+        self.cells = [[(' ', 0) for _ in range(width)] 
+                     for _ in range(height)]
+        self.cursor = (0, 0)
+    
+    def update_line(self, row, col_start, cells):
+        """Update grid line with new cells"""
+        col = col_start
+        for text, hl_id, *rest in cells:
+            repeat = rest[0] if rest else 1
+            for _ in range(repeat):
+                if col < self.width:
+                    self.cells[row][col] = (text, hl_id)
+                    col += 1
+    
+    def scroll(self, top, bot, left, right, rows, cols):
+        """Scroll grid region"""
+        # Implement scrolling logic
+        pass
+```
+
+### Multigrid Support
+
+With `ext_multigrid`, Nvim uses multiple grids for windows:
+
+```python
+class MultiGrid:
+    def __init__(self):
+        self.grids = {}  # grid_id -> Grid
+        self.grid_positions = {}  # grid_id -> (x, y, z)
+    
+    def on_grid_resize(self, grid_id, width, height):
+        """Create or resize grid"""
+        if grid_id not in self.grids:
+            self.grids[grid_id] = Grid(width, height)
+        else:
+            self.grids[grid_id].resize(width, height)
+    
+    def on_win_pos(self, grid_id, win_id, row, col, width, height):
+        """Position window grid"""
+        self.grid_positions[grid_id] = {
+            'window': win_id,
+            'row': row,
+            'col': col,
+            'width': width,
+            'height': height
+        }
+    
+    def on_win_float_pos(self, grid_id, win_id, anchor, 
+                         anchor_row, anchor_col, zindex):
+        """Position floating window"""
+        self.grid_positions[grid_id] = {
+            'window': win_id,
+            'anchor': anchor,
+            'anchor_row': anchor_row,
+            'anchor_col': anchor_col,
+            'zindex': zindex,
+            'floating': True
+        }
+```
+
+### Highlight Attributes
+
+Nvim defines highlight attributes once and references them by ID:
+
+```python
+class HighlightManager:
+    def __init__(self):
+        self.highlights = {}  # hl_id -> attributes
+    
+    def define_highlight(self, hl_id, rgb_attrs):
+        """Store highlight definition"""
+        self.highlights[hl_id] = {
+            'foreground': rgb_attrs.get('foreground'),
+            'background': rgb_attrs.get('background'),
+            'bold': rgb_attrs.get('bold', False),
+            'italic': rgb_attrs.get('italic', False),
+            'underline': rgb_attrs.get('underline', False),
+            'undercurl': rgb_attrs.get('undercurl', False),
+            'strikethrough': rgb_attrs.get('strikethrough', False),
+        }
+    
+    def get_colors(self, hl_id):
+        """Get colors for highlight ID"""
+        return self.highlights.get(hl_id, {})
+```
+
+## Standard UI Features
+
+### Required Features
+
+<Steps>
+  <Step title="Cursor style conformance">
+    Implement cursor styles (shape, color) based on the `mode_info_set` event and the `guicursor` option.
+    
+    ```python
+    def on_mode_info_set(self, cursor_style_enabled, mode_info):
+        for mode in mode_info:
+            self.cursor_styles[mode['name']] = {
+                'shape': mode.get('cursor_shape', 'block'),
+                'cell_percentage': mode.get('cell_percentage', 100),
+                'blinkon': mode.get('blinkon', 0),
+            }
+    ```
+  </Step>
+
+  <Step title="Keyboard input mapping">
+    Send ALT/META as `<M-key>` and Super/Command as `<D-key>` chords.
+    
+    ```python
+    # ALT+a → <M-a>
+    if alt_pressed:
+        nvim.input(f'<M-{key}>')
+    
+    # Super+a → <D-a>
+    if super_pressed:
+        nvim.input(f'<D-{key}>')
+    ```
+  </Step>
+
+  <Step title="Client info registration">
+    Call `nvim_set_client_info()` so users and plugins can detect the UI.
+    
+    ```python
+    nvim.api.set_client_info(
+        'my-ui',
+        {'major': 1, 'minor': 0},
+        'ui',
+        {},
+        {'website': 'https://example.com'}
+    )
+    ```
+  </Step>
+</Steps>
+
+### Recommended Features
+
+- Handle `option_set` events for `guifont`, `ambiwidth`, and other UI options
+- Support text decorations (underline, undercurl, strikethrough)
+- Render URLs as clickable hyperlinks (from `url` attribute)
+- Handle the `restart` event so `:restart` works
+- Show indicator when capslock is active
+
+<Note>
+External UIs should generally NOT set `$NVIM_APPNAME` unless explicitly requested by the user.
+</Note>
+
+## Debugging UI Events
+
+Enable RPC logging to debug UI events:
+
+```bash
+# Start Nvim with RPC logging
+export NVIM_LOG_FILE=/tmp/nvim.log
+nvim -V3 --embed
+
+# Watch the log
+tail -f /tmp/nvim.log
+```
+
+## Example UIs
+
+Study these open-source UI implementations:
+
+<CardGroup cols={2}>
+  <Card title="Neovide" icon="window-maximize" href="https://github.com/neovide/neovide">
+    GPU-accelerated UI written in Rust
+  </Card>
+  <Card title="Neovim-Qt" icon="window-maximize" href="https://github.com/equalsraf/neovim-qt">
+    Qt-based GUI for Nvim
+  </Card>
+  <Card title="Goneovim" icon="window-maximize" href="https://github.com/akiyosi/goneovim">
+    Go-based GUI with modern features
+  </Card>
+  <Card title="Firenvim" icon="browser" href="https://github.com/glacambre/firenvim">
+    Nvim embedded in browser text areas
+  </Card>
+</CardGroup>
+
+## Resources
+
+- [UI Events Documentation](/ui/events)
+- [UI Protocol Reference](/ui/protocol)
+- [API Contract](/api/contract)
+- [External UI Guidelines](/dev/ui-guidelines)

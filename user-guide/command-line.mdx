@@ -1,0 +1,574 @@
+---
+title: Command-line Mode
+description: Master Ex commands and command-line operations in Neovim
+---
+
+## Introduction
+
+Command-line mode allows you to execute Ex commands, search patterns, and external commands. It's one of Vim's most powerful features.
+
+## Entering Command-line Mode
+
+<Tabs>
+  <Tab title="Ex Commands">
+    ```vim
+    :           " Execute Ex commands
+    ```
+    
+    Examples:
+    ```vim
+    :write      " Save file
+    :quit       " Quit
+    :edit file  " Open file
+    ```
+  </Tab>
+  
+  <Tab title="Search">
+    ```vim
+    /           " Search forward
+    ?           " Search backward
+    ```
+    
+    Examples:
+    ```vim
+    /pattern    " Search forward for pattern
+    ?pattern    " Search backward for pattern
+    ```
+  </Tab>
+  
+  <Tab title="Filter">
+    ```vim
+    !           " Filter through external command
+    ```
+    
+    Example:
+    ```vim
+    :.!date     " Replace current line with date output
+    ```
+  </Tab>
+</Tabs>
+
+## Command-line Editing
+
+### Basic Editing
+
+<Tabs>
+  <Tab title="Movement">
+    ```vim
+    <Left>/<Right>      " Character left/right
+    CTRL-B              " Beginning of line
+    CTRL-E              " End of line
+    CTRL-H or <BS>      " Delete character before cursor
+    CTRL-W              " Delete word before cursor
+    CTRL-U              " Delete to beginning of line
+    ```
+  </Tab>
+  
+  <Tab title="History">
+    ```vim
+    <Up>/<Down>         " Navigate command history
+    CTRL-P              " Previous command
+    CTRL-N              " Next command
+    q:                  " Open command history window
+    q/                  " Open search history window
+    q?                  " Open search history window (backward)
+    ```
+  </Tab>
+  
+  <Tab title="Cancel">
+    ```vim
+    <Esc>               " Cancel command
+    CTRL-C              " Cancel command
+    CTRL-U then <BS>    " Clear line and exit
+    ```
+  </Tab>
+</Tabs>
+
+<Tip>
+Use `q:` to open the command history window for advanced editing with full Vim power!
+</Tip>
+
+## Ex Commands
+
+### File Operations
+
+<Accordion title="Reading and Writing">
+  ```vim
+  :read file.txt          " Insert file below cursor
+  :r file.txt             " Short form
+  :0read file.txt         " Insert at beginning
+  :$read file.txt         " Insert at end
+  
+  :write                  " Write current file
+  :w                      " Short form
+  :write file.txt         " Write to file.txt
+  :write! file.txt        " Overwrite file.txt
+  :w >> file.txt          " Append to file.txt
+  
+  :saveas file.txt        " Save as and switch to new name
+  :sav file.txt           " Short form
+  
+  :update                 " Write only if modified
+  :up                     " Short form
+  ```
+</Accordion>
+
+<Accordion title="File Information">
+  ```vim
+  :file                   " Show file info
+  :f                      " Short form
+  
+  :file newname.txt       " Rename buffer
+  :f newname.txt          " Short form
+  
+  :0file                  " Remove filename from buffer
+  ```
+</Accordion>
+
+### Range Specifications
+
+Many commands accept ranges:
+
+<Tabs>
+  <Tab title="Basic Ranges">
+    ```vim
+    :10                 " Line 10
+    :10,20              " Lines 10 through 20
+    :%                  " All lines (1,$)
+    :.                  " Current line
+    :$                  " Last line
+    :'a,'b              " From mark a to mark b
+    ```
+  </Tab>
+  
+  <Tab title="Relative Ranges">
+    ```vim
+    :.,.+5              " Current line plus next 5
+    :.-5,.              " 5 lines above to current
+    :+3                 " 3 lines below current
+    :-2                 " 2 lines above current
+    ```
+  </Tab>
+  
+  <Tab title="Pattern Ranges">
+    ```vim
+    :/pattern/          " Next line matching pattern
+    :?pattern?          " Previous line matching pattern
+    :/start/,/end/      " From start to end pattern
+    ```
+  </Tab>
+</Tabs>
+
+### Common Ex Commands
+
+<Steps>
+  <Step title="Substitution">
+    ```vim
+    :s/old/new/         " Substitute on current line
+    :%s/old/new/g       " Substitute in whole file
+    :10,20s/old/new/gc  " Substitute with confirmation
+    ```
+    
+    Flags:
+    - `g` - Replace all occurrences in line
+    - `c` - Confirm each substitution
+    - `i` - Case insensitive
+    - `I` - Case sensitive
+  </Step>
+  
+  <Step title="Deletion">
+    ```vim
+    :d                  " Delete current line
+    :10d                " Delete line 10
+    :10,20d             " Delete lines 10-20
+    :%d                 " Delete all lines
+    :g/pattern/d        " Delete lines matching pattern
+    ```
+  </Step>
+  
+  <Step title="Copy and Move">
+    ```vim
+    :t.                 " Copy current line below
+    :10t20              " Copy line 10 below line 20
+    :10,20t$            " Copy lines 10-20 to end
+    
+    :m.+1               " Move current line down
+    :10m20              " Move line 10 to below line 20
+    :10,20m$            " Move lines 10-20 to end
+    ```
+  </Step>
+</Steps>
+
+## Global Commands
+
+The `:global` command executes a command on lines matching a pattern:
+
+```vim
+:g/pattern/command      " Execute command on matching lines
+:g!/pattern/command     " Execute on non-matching lines
+:v/pattern/command      " Same as :g! (inverse)
+```
+
+<Accordion title="Global Command Examples">
+  ```vim
+  " Delete all lines containing "debug"
+  :g/debug/d
+  
+  " Delete all empty lines
+  :g/^$/d
+  
+  " Copy all lines containing "TODO" to end
+  :g/TODO/t$
+  
+  " Add semicolon to end of lines containing "function"
+  :g/function/s/$/;/
+  
+  " Print all lines matching pattern
+  :g/pattern/p
+  
+  " Move all imports to top
+  :g/^import/m0
+  
+  " Delete all lines NOT containing "keep"
+  :v/keep/d
+  ```
+</Accordion>
+
+<Tip>
+Combine `:g` with `:s` for powerful text transformations!
+</Tip>
+
+## External Commands
+
+### Running Shell Commands
+
+<Tabs>
+  <Tab title="Execute">
+    ```vim
+    :!command           " Execute shell command
+    :!ls                " List files
+    :!make              " Run make
+    :!!                 " Repeat last command
+    ```
+  </Tab>
+  
+  <Tab title="Insert Output">
+    ```vim
+    :read !command      " Insert command output below cursor
+    :r !date            " Insert current date
+    :r !ls              " Insert file listing
+    :0r !command        " Insert at beginning
+    ```
+  </Tab>
+  
+  <Tab title="Filter">
+    ```vim
+    :.!command          " Filter current line
+    :%!sort             " Sort entire file
+    :'<,'>!column -t    " Align visual selection
+    :10,20!nl           " Number lines 10-20
+    ```
+  </Tab>
+</Tabs>
+
+### Practical External Command Examples
+
+```vim
+" Format JSON
+:%!python -m json.tool
+
+" Sort lines alphabetically
+:%!sort
+
+" Remove duplicate lines
+:%!sort | uniq
+
+" Format selection with external tool
+:'<,'>!prettier --stdin-filepath %
+
+" Count words
+:!wc -w %
+
+" Spell check
+:!aspell check %
+```
+
+## Command Completion
+
+### Tab Completion
+
+<Steps>
+  <Step title="Basic Completion">
+    ```vim
+    :e <Tab>            " Complete filenames
+    :set <Tab>          " Complete option names
+    :h <Tab>            " Complete help topics
+    ```
+  </Step>
+  
+  <Step title="List All">
+    ```vim
+    :e <Tab>            " First match
+    <Tab>               " Next match
+    <S-Tab>             " Previous match
+    CTRL-D              " List all matches
+    ```
+  </Step>
+  
+  <Step title="Wildmenu">
+    ```vim
+    :set wildmenu       " Enable enhanced completion
+    :set wildmode=longest:full,full
+    ```
+    
+    Now `<Tab>` shows matches in a menu.
+  </Step>
+</Steps>
+
+<Tip>
+Set `wildignore` to skip certain files in completion:
+```vim
+set wildignore=*.o,*.pyc,*~
+```
+</Tip>
+
+## Command-line Window
+
+The command-line window provides full editing power for commands:
+
+<Tabs>
+  <Tab title="Open">
+    ```vim
+    q:              " Open command history window
+    q/              " Open forward search history
+    q?              " Open backward search history
+    
+    " From command-line mode:
+    CTRL-F          " Open command-line window
+    ```
+  </Tab>
+  
+  <Tab title="Usage">
+    In the command-line window:
+    - Edit commands like normal text
+    - Press `<CR>` to execute command under cursor
+    - Use `/` to search history
+    - Use `dd` to delete from history
+    - Press `<Esc>` or `:q` to close
+  </Tab>
+</Tabs>
+
+<Accordion title="Command-line Window Tips">
+  ```vim
+  " In command-line window (q:):
+  /pattern            " Search command history
+  :%s/old/new/g       " Replace in all commands
+  dd                  " Delete command from history
+  yy                  " Yank command
+  p                   " Paste command
+  <CR>                " Execute command under cursor
+  ```
+</Accordion>
+
+## Registers in Command-line
+
+Access register contents in command-line mode:
+
+```vim
+CTRL-R {register}       " Insert register contents
+```
+
+<Accordion title="Useful Register Insertions">
+  ```vim
+  CTRL-R "             " Insert unnamed register
+  CTRL-R 0             " Insert yank register
+  CTRL-R /             " Insert last search pattern
+  CTRL-R :             " Insert last command
+  CTRL-R %             " Insert current filename
+  CTRL-R #             " Insert alternate filename
+  CTRL-R =             " Insert expression result
+  CTRL-R CTRL-W        " Insert word under cursor
+  CTRL-R CTRL-A        " Insert WORD under cursor
+  ```
+  
+  Examples:
+  ```vim
+  :e <C-R>%           " Edit current file (useful after :cd)
+  :s/<C-R>/new/       " Substitute last search pattern
+  :echo <C-R>=2+2<CR> " Insert calculation result
+  ```
+</Accordion>
+
+## Command-line Special Characters
+
+### Filename Modifiers
+
+```vim
+:e %                " Current filename
+:e %:p              " Full path
+:e %:h              " Directory
+:e %:t              " Filename only
+:e %:r              " Without extension
+:e %:e              " Extension only
+:e #                " Alternate file
+:e #:p              " Alternate file full path
+```
+
+<Accordion title="More Filename Modifiers">
+  ```vim
+  :p          " Full path
+  :h          " Head (directory)
+  :t          " Tail (filename)
+  :r          " Root (without extension)
+  :e          " Extension
+  :s/old/new/ " Substitute
+  :gs/old/new/" Global substitute
+  
+  " Combine modifiers:
+  :e %:p:h    " Directory of current file
+  :e %:t:r    " Filename without extension
+  ```
+</Accordion>
+
+### Special Characters
+
+<Tabs>
+  <Tab title="Filename">
+    ```vim
+    %           " Current filename
+    #           " Alternate filename
+    #3          " Filename of buffer 3
+    <cfile>     " Filename under cursor
+    <cword>     " Word under cursor
+    <cWORD>     " WORD under cursor
+    ```
+  </Tab>
+  
+  <Tab title="Position">
+    ```vim
+    .           " Current line
+    $           " Last line
+    'a          " Line with mark a
+    '<          " Start of visual selection
+    '>          " End of visual selection
+    ```
+  </Tab>
+  
+  <Tab title="Range">
+    ```vim
+    %           " Entire file (same as 1,$)
+    *           " Visual selection
+    ```
+  </Tab>
+</Tabs>
+
+## Advanced Command-line Techniques
+
+### Command Chaining
+
+```vim
+:write | quit               " Save and quit
+:w | !./script.sh           " Save and run script
+:argdo %s/old/new/g | update" Replace in all args and save
+```
+
+<Note>
+Use `|` to separate commands. Some commands (like `:!`) consume the rest of the line.
+</Note>
+
+### Command Ranges with Patterns
+
+```vim
+:/start/,/end/s/old/new/g   " Substitute between patterns
+:g/TODO/+1d                  " Delete line after each TODO
+:g/^$/,/./-1join            " Join around empty lines
+```
+
+### Marks in Commands
+
+```vim
+:'a,'bd                     " Delete from mark a to b
+:'<,'>w partial.txt         " Write visual selection
+:.,+5fold                   " Fold from here to 5 lines down
+```
+
+## Configuration
+
+<Tabs>
+  <Tab title="Vimscript">
+    ```vim
+    " Command-line settings
+    set history=1000            " Command history size
+    set wildmenu                " Enhanced completion
+    set wildmode=longest:full,full
+    set wildignore=*.o,*.pyc,*.swp
+    
+    " Show partial commands
+    set showcmd
+    
+    " Command height
+    set cmdheight=2
+    
+    " Timeout for key sequences
+    set ttimeout
+    set ttimeoutlen=100
+    ```
+  </Tab>
+  
+  <Tab title="Lua">
+    ```lua
+    -- Command-line settings
+    vim.opt.history = 1000
+    vim.opt.wildmenu = true
+    vim.opt.wildmode = 'longest:full,full'
+    vim.opt.wildignore = '*.o,*.pyc,*.swp'
+    
+    -- Show partial commands
+    vim.opt.showcmd = true
+    
+    -- Command height
+    vim.opt.cmdheight = 2
+    
+    -- Timeouts
+    vim.opt.ttimeout = true
+    vim.opt.ttimeoutlen = 100
+    ```
+  </Tab>
+</Tabs>
+
+## Practical Examples
+
+### Batch Rename Files
+
+```vim
+" Add .bak extension to all .txt files
+:args *.txt
+:argdo saveas %:r.bak | bd
+```
+
+### Search and Replace Across Files
+
+```vim
+:args **/*.lua
+:argdo %s/old_function/new_function/ge | update
+```
+
+### Sort CSS Properties
+
+```vim
+" Select CSS block and run:
+:'<,'>!sort
+```
+
+### Add Line Numbers
+
+```vim
+:%!nl -ba
+```
+
+### Extract Function Names
+
+```vim
+:g/function/t$
+:%s/.*function \(\w\+\).*/\1/
+```

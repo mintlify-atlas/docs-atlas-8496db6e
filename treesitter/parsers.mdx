@@ -1,0 +1,353 @@
+---
+title: Parser Management
+description: Install, configure, and manage Tree-sitter parsers in Neovim
+---
+
+Tree-sitter parsers are dynamic libraries that parse source code into abstract syntax trees (AST). Neovim includes several built-in parsers and supports installing additional ones.
+
+## Built-in Parsers
+
+Neovim includes these parsers by default:
+
+- C
+- Lua
+- Markdown
+- Vimscript
+- Vimdoc
+- Query (Tree-sitter query language)
+
+## Parser Installation
+
+### Using nvim-treesitter Plugin
+
+The most common way to install parsers:
+
+```lua
+require('nvim-treesitter.configs').setup({
+  ensure_installed = { 'lua', 'python', 'javascript', 'typescript' },
+  auto_install = true,
+})
+```
+
+### Manual Installation
+
+Parsers are searched in the `parser` runtime directory:
+
+1. **Compile from source:**
+   ```bash
+   # Clone parser repository
+   git clone https://github.com/tree-sitter/tree-sitter-python
+   cd tree-sitter-python
+   
+   # Compile parser
+   gcc -o ~/.local/share/nvim/site/parser/python.so \
+     -shared src/parser.c -Os -I./src
+   ```
+
+2. **Download pre-built:**
+   ```bash
+   # Place .so (Linux), .dylib (macOS), or .dll (Windows) in parser directory
+   mkdir -p ~/.local/share/nvim/site/parser/
+   cp python.so ~/.local/share/nvim/site/parser/
+   ```
+
+### Loading from Custom Path
+
+Load a parser from a specific file:
+
+```lua
+vim.treesitter.language.add('python', {
+  path = '/path/to/python.so'
+})
+```
+
+## Parser Discovery
+
+Parsers are searched as `parser/{lang}.*` in `runtimepath` directories:
+
+```
+~/.local/share/nvim/site/parser/lua.so
+~/.local/share/nvim/site/parser/python.so
+~/.config/nvim/parser/custom.so
+```
+
+Priority: **user config → plugins → bundled parsers**
+
+<Note>
+Parser names are case-sensitive on case-sensitive filesystems.
+</Note>
+
+## Language Registration
+
+Map filetypes to parser languages:
+
+```lua
+-- Use 'xml' parser for 'svg' and 'xslt' filetypes
+vim.treesitter.language.register('xml', { 'svg', 'xslt' })
+
+-- Use 'bash' parser for 'sh' filetype
+vim.treesitter.language.register('bash', 'sh')
+```
+
+### Getting Language for Filetype
+
+```lua
+-- Get parser language for a filetype
+local lang = vim.treesitter.language.get_lang('typescript')
+-- Returns: 'typescript'
+
+local lang = vim.treesitter.language.get_lang('svg')
+-- Returns: 'xml' (if registered)
+```
+
+### Getting Filetypes for Language
+
+```lua
+-- Get all filetypes using a parser
+local filetypes = vim.treesitter.language.get_filetypes('xml')
+-- Returns: { 'xml', 'svg', 'xslt' }
+```
+
+## Creating a Parser Object
+
+Get a parser for a buffer:
+
+```lua
+-- Get parser for current buffer
+local parser = vim.treesitter.get_parser(0, 'lua')
+
+-- Get parser for specific buffer
+local parser = vim.treesitter.get_parser(bufnr, 'python')
+
+-- Language defaults to buffer's filetype if omitted
+local parser = vim.treesitter.get_parser()
+```
+
+### Error Handling
+
+```lua
+-- Suppress errors if parser not found
+local parser, err = vim.treesitter.get_parser(bufnr, 'unknown', { error = false })
+if not parser then
+  print('Parser error:', err)
+end
+```
+
+<Note>
+In Nvim 0.12+, `error = false` will be the default behavior.
+</Note>
+
+## Parsing Buffers
+
+Parse a buffer to get syntax trees:
+
+```lua
+local parser = vim.treesitter.get_parser()
+
+-- Parse entire buffer
+local trees = parser:parse()
+
+-- Parse specific range
+local trees = parser:parse({ start_row, end_row })
+
+-- Get the root tree
+local tree = trees[1]
+local root = tree:root()
+```
+
+### Async Parsing
+
+Parse asynchronously to avoid blocking:
+
+```lua
+parser:parse(nil, function(err, trees)
+  if err then
+    print('Parse timeout:', err)
+  else
+    print('Parsed', #trees, 'trees')
+  end
+end)
+```
+
+<Note>
+Async parsing runs in 3ms chunks by default and respects `redrawtime` option.
+</Note>
+
+## Working with Trees
+
+```lua
+local tree = parser:parse()[1]
+
+-- Get root node
+local root = tree:root()
+
+-- Traverse the tree
+for node in root:iter_children() do
+  print(node:type(), node:range())
+end
+
+-- Get text of a node
+local text = vim.treesitter.get_node_text(node, bufnr)
+```
+
+## Parser Information
+
+### Inspect a Language
+
+```lua
+local info = vim.treesitter.language.inspect('lua')
+print(vim.inspect(info))
+-- {
+--   abi_version = 14,
+--   fields = { ... },
+--   symbols = { ... },
+--   is_wasm = false,
+-- }
+```
+
+### Check Parser Availability
+
+```lua
+-- Check if parser exists
+local has_parser = pcall(vim.treesitter.language.add, 'lua')
+
+if has_parser then
+  vim.treesitter.start(bufnr, 'lua')
+end
+```
+
+## WASM Parsers
+
+If Neovim is built with WASM support, you can load WebAssembly parsers:
+
+```lua
+vim.treesitter.language.add('python', {
+  path = '/path/to/python.wasm'
+})
+```
+
+Check WASM support:
+
+```lua
+local info = vim.treesitter.language.inspect('lua')
+if info.is_wasm then
+  print('Using WASM parser')
+end
+```
+
+## Language Tree (Multi-language Parsing)
+
+For buffers with multiple languages (injections):
+
+```lua
+local parser = vim.treesitter.get_parser(0, 'markdown')
+
+-- Get all language trees (including injections)
+for lang, child_tree in pairs(parser:children()) do
+  print('Injected language:', lang)
+end
+
+-- Iterate all trees recursively
+parser:for_each_tree(function(tree, ltree)
+  print('Language:', ltree:lang())
+  print('Root:', tree:root():type())
+end)
+```
+
+## Parser Callbacks
+
+Register callbacks for parse events:
+
+```lua
+local parser = vim.treesitter.get_parser()
+
+parser:register_cbs({
+  on_changedtree = function(changes, tree)
+    print('Tree changed:', #changes, 'regions')
+  end,
+  
+  on_bytes = function(bufnr, changed_tick, start_row, ...)
+    print('Buffer edited')
+  end,
+  
+  on_detach = function(bufnr)
+    print('Parser detached')
+  end,
+  
+  on_child_added = function(child)
+    print('Injection added:', child:lang())
+  end,
+  
+  on_child_removed = function(child)
+    print('Injection removed:', child:lang())
+  end,
+})
+```
+
+## Parser Version
+
+Check Tree-sitter library version:
+
+```lua
+-- Latest supported ABI version
+print(vim.treesitter.language_version)
+
+-- Minimum supported ABI version
+print(vim.treesitter.minimum_language_version)
+```
+
+Parser ABI must be between these versions.
+
+## Troubleshooting
+
+<Steps>
+  <Step title="Check if parser is loaded">
+    ```lua
+    local ok = pcall(vim.treesitter.language.add, 'python')
+    if not ok then
+      print('Parser not found')
+    end
+    ```
+  </Step>
+  
+  <Step title="Verify parser path">
+    ```lua
+    local paths = vim.api.nvim_get_runtime_file('parser/python.*', true)
+    print(vim.inspect(paths))
+    ```
+  </Step>
+  
+  <Step title="Check ABI version">
+    ```lua
+    local info = vim.treesitter.language.inspect('python')
+    print('ABI version:', info.abi_version)
+    print('Supported range:', 
+      vim.treesitter.minimum_language_version,
+      '-',
+      vim.treesitter.language_version)
+    ```
+  </Step>
+  
+  <Step title="Enable debug logging">
+    ```lua
+    vim.g.__ts_debug = 1  -- LanguageTree messages
+    vim.g.__ts_debug = 2  -- + Parse messages
+    vim.g.__ts_debug = 3  -- + Lex messages
+    -- Check log at: stdpath('log')/treesitter.log
+    ```
+  </Step>
+</Steps>
+
+## Best Practices
+
+- **Use `vim.treesitter.get_parser()`** instead of creating parsers directly
+- **Parse incrementally** by calling `parse()` only when needed
+- **Cache parser objects** in plugins for performance
+- **Use callbacks** instead of polling for changes
+- **Check parser availability** before enabling Tree-sitter features
+
+## See Also
+
+- [Syntax Highlighting](/treesitter/highlighting) - Enable highlighting with parsers
+- [Language Injections](/treesitter/injections) - Multi-language parsing
+- [Writing Queries](/treesitter/queries) - Extract information from parse trees

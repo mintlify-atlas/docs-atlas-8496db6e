@@ -1,0 +1,539 @@
+---
+title: Documentation Standards
+description: Guidelines for writing and maintaining Neovim documentation
+---
+
+Neovim's documentation is auto-generated from source code docstrings. This guide explains how to write effective documentation for both C and Lua code.
+
+## Overview
+
+Neovim uses specialized parsers to extract documentation from source code:
+
+- **C files**: Doxygen-style comments → `runtime/doc/api.txt`, `runtime/doc/vimfn.txt`
+- **Lua files**: LuaLS annotations → `runtime/doc/lua.txt`, `runtime/doc/lsp.txt`
+
+<Note>
+  All public functions, types, and APIs must be documented. Documentation is not optional.
+</Note>
+
+## C Documentation Style
+
+### Comment Style
+
+Use `//`-style comments only (not `/* */`):
+
+```c
+// This is a comment spanning
+// multiple lines
+f();
+```
+
+### File Comments
+
+Start each file with a description of its contents:
+
+```c
+/// A brief description of this file.
+///
+/// A longer description of this file.
+/// Be very generous here. Explain the purpose, main concepts,
+/// and how components interact.
+```
+
+<Tip>
+  Put detailed documentation in `.h` files. If implementation details in the `.c` file would be useful, mention that the documentation is in the `.h` file.
+</Tip>
+
+### Function Documentation
+
+#### Function Declarations
+
+Every function declaration should have comments describing what it does and how to use it:
+
+```c
+/// Brief description of the function.
+///
+/// Detailed description.
+/// May span multiple paragraphs.
+///
+/// @param arg1 Description of arg1
+/// @param arg2 Description of arg2. May span
+///        multiple lines.
+///
+/// @return Description of the return value.
+Iterator *get_iterator(void *arg1, void *arg2);
+```
+
+**What to document:**
+
+<Steps>
+  <Step title="Memory allocation">
+    If the function allocates memory that the caller must free.
+  </Step>
+  
+  <Step title="Null pointer handling">
+    Whether any arguments can be a null pointer.
+  </Step>
+  
+  <Step title="Performance implications">
+    If there are any performance considerations.
+  </Step>
+  
+  <Step title="Thread safety">
+    If the function is re-entrant and its synchronization assumptions.
+  </Step>
+</Steps>
+
+#### Function Definitions
+
+Function definitions should explain *how* the function works:
+
+```c
+// Note that we don't use Doxygen comments here.
+Iterator *get_iterator(void *arg1, void *arg2)
+{
+  // Explanation of coding tricks, steps taken,
+  // or why this implementation was chosen.
+  ...
+}
+```
+
+### Struct Documentation
+
+Every struct definition must have accompanying comments:
+
+<CodeGroup>
+```c Struct-Level Comments
+/// Window info stored with a buffer.
+///
+/// Two types of info are kept for a buffer which are associated with a
+/// specific window:
+/// 1. Each window can have a different line number associated with a buffer.
+/// 2. The window-local options for a buffer work in a similar way.
+/// The window-info is kept in a list at g_wininfo.  It is kept in
+/// most-recently-used order.
+struct win_info {
+  /// Next entry or NULL for last entry.
+  WinInfo *wi_next;
+  /// Previous entry or NULL for first entry.
+  WinInfo *wi_prev;
+  /// Pointer to window that did the wi_fpos.
+  Win *wi_win;
+  ...
+};
+```
+
+```c Inline Field Comments
+struct wininfo_S {
+  WinInfo *wi_next;  ///< Next entry or NULL for last entry.
+  WinInfo *wi_prev;  ///< Previous entry or NULL for first entry.
+  Win *wi_win;       ///< Pointer to window that did the wi_fpos.
+  ...
+};
+```
+</CodeGroup>
+
+### Variable Comments
+
+#### Global Variables
+
+All global variables should have a comment:
+
+```c
+/// The total number of tests cases that we run
+/// through in this regression test.
+const int kNumTestCases = 6;
+```
+
+### Implementation Comments
+
+Comment tricky, non-obvious, or important code:
+
+```c
+// If we have enough memory, mmap the data portion too.
+mmap_budget = max<int64>(0, mmap_budget - index_->length());
+if (mmap_budget >= data_size_ && !MmapData(mmap_chunk_bytes, mlock)) {
+  return;  // Error already logged.
+}
+```
+
+<Tip>
+  Separate comments from code by 2 spaces. Line up multiple consecutive comments.
+</Tip>
+
+### TODO Comments
+
+Use `TODO` comments for temporary or imperfect code:
+
+```c
+// TODO(kl@gmail.com): Use a "*" here for concatenation operator.
+// TODO(Zeke): change this to use relations.
+```
+
+**Format:**
+- `TODO` in all caps
+- Your name, email, or other identifier in parentheses
+- Specific date or event if applicable
+
+### Deprecation Comments
+
+Mark deprecated interfaces with `@deprecated`:
+
+```c
+/// @deprecated Use new_function() instead.
+/// Old implementation kept for backward compatibility.
+void old_function(void);
+```
+
+## Lua Documentation Style
+
+### Module Documentation
+
+Start each module with a description:
+
+```lua
+--- LSP client implementation
+---
+--- This module provides the core LSP client functionality, including:
+--- - Starting and stopping language servers
+--- - Sending requests and handling responses
+--- - Managing client lifecycle
+
+local M = {}
+```
+
+### Function Documentation Template
+
+```lua
+--- {Brief description}
+---
+--- {Detailed explanation}
+--- Can span multiple paragraphs.
+---
+--- @param arg1 type {description}
+--- @param arg2 type {description}
+--- ...
+---
+--- @return type {description}
+function M.my_function(arg1, arg2)
+  -- Implementation
+end
+```
+
+### Complete Example
+
+```lua
+--- Formats a buffer using the attached LSP client
+---
+--- Sends a formatting request to the language server and applies
+--- the resulting text edits to the buffer. If no LSP client is
+--- attached with formatting capability, shows an error message.
+---
+--- @param bufnr number|nil Buffer number (0 or nil for current buffer)
+--- @param options table|nil Optional parameters
+---   - timeout_ms (number): Time in ms to wait for response (default: 1000)
+---   - async (boolean): If true, don't block (default: false)
+---
+--- @return boolean success True if formatting completed successfully
+function M.format_buffer(bufnr, options)
+  bufnr = bufnr or 0
+  options = options or {}
+  
+  vim.validate({
+    bufnr = { bufnr, 'number' },
+    options = { options, 'table' },
+  })
+  
+  -- Implementation
+end
+```
+
+### Type Annotations
+
+#### Basic Types
+
+```lua
+--- @param name string
+--- @param age number
+--- @param enabled boolean
+--- @param data table
+--- @param callback function
+```
+
+#### Optional Parameters
+
+```lua
+--- @param bufnr number|nil Buffer number (optional)
+--- @param opts table|nil Options (optional)
+```
+
+#### Union Types
+
+```lua
+--- @param value string|number|boolean Accepts multiple types
+--- @param mode 'n'|'i'|'v' Vim mode
+```
+
+#### Function Types
+
+```lua
+--- @param callback fun(result: string): nil Callback function
+--- @param handler fun(err: string|nil, result: table): boolean
+```
+
+#### Table Types
+
+```lua
+--- @param opts table Options
+---   - timeout (number): Timeout in milliseconds
+---   - callback (function): Called when complete
+---   - retry (boolean): Whether to retry on failure
+```
+
+#### Return Types
+
+```lua
+--- @return boolean success
+--- @return string|nil error_message If failed, contains error
+```
+
+### Class Documentation
+
+```lua
+--- @class Client
+--- @field id number Unique client identifier
+--- @field name string Client name
+--- @field config table Client configuration
+local Client = {}
+
+--- Create a new client
+---
+--- @param config table Client configuration
+--- @return Client client New client instance
+function Client.new(config)
+  -- Implementation
+end
+```
+
+### Visibility Markers
+
+<CodeGroup>
+```lua Private Function
+--- @private
+--- Internal helper function, not part of public API
+function M._internal_helper()
+  -- Implementation
+end
+```
+
+```lua Exclude from Documentation
+--- @nodoc
+function M.debug_only_function()
+  -- Won't appear in generated docs
+end
+```
+
+```lua Deprecated Function
+--- @deprecated Use M.new_function() instead
+function M.old_function()
+  vim.deprecate('M.old_function', 'M.new_function', '0.10.0')
+  return M.new_function()
+end
+```
+</CodeGroup>
+
+## Generating Documentation
+
+### Build Documentation
+
+<Steps>
+  <Step title="Generate help files">
+    ```bash
+    make doc
+    ```
+    Parses source files and generates `:help` documentation.
+  </Step>
+  
+  <Step title="Validate documentation">
+    ```bash
+    make lintdoc
+    ```
+    Checks for broken links, formatting issues, and missing docs.
+  </Step>
+  
+  <Step title="View the results">
+    ```bash
+    nvim -c 'help api' -c 'only'
+    ```
+  </Step>
+</Steps>
+
+### Documentation Generator Files
+
+Key files in the documentation system:
+
+| File | Purpose |
+|------|----------|
+| `src/gen/gen_vimdoc.lua` | Main doc generator |
+| `src/gen/luacats_parser.lua` | Lua documentation parser |
+| `src/gen/cdoc_parser.lua` | C documentation parser |
+| `src/gen/gen_eval_files.lua` | Generates docs from metadata |
+| `scripts/lintdoc.lua` | Validates documentation |
+
+### Documentation Flow
+
+```
+Source Code (C/Lua)
+  ↓
+Docstring Parser
+  ↓
+Vimdoc Generator
+  ↓
+Help Files (runtime/doc/*.txt)
+  ↓
+Validation (lintdoc)
+```
+
+## Documentation Best Practices
+
+### Be Descriptive, Not Imperative
+
+<CodeGroup>
+```c Good
+/// Opens the file and returns a file handle.
+```
+
+```c Bad
+/// Open the file and return a file handle.
+```
+</CodeGroup>
+
+### Describe Why, Not What
+
+The code shows *what* it does. Comments should explain *why*:
+
+<CodeGroup>
+```c Bad
+// Set i to 0
+i = 0;
+```
+
+```c Good
+// Reset counter for next iteration
+i = 0;
+```
+</CodeGroup>
+
+### Keep It Current
+
+<Note>
+  Update documentation when you change code. Outdated docs are worse than no docs.
+</Note>
+
+### Use Examples
+
+Show usage examples for complex functions:
+
+```lua
+--- Parse a URI string into components
+---
+--- Example:
+--- ```lua
+--- local parts = parse_uri('https://example.com:8080/path?q=1')
+--- -- parts = {
+--- --   scheme = 'https',
+--- --   host = 'example.com',
+--- --   port = 8080,
+--- --   path = '/path',
+--- --   query = 'q=1'
+--- -- }
+--- ```
+---
+--- @param uri string URI string to parse
+--- @return table parts Parsed URI components
+function M.parse_uri(uri)
+  -- Implementation
+end
+```
+
+### Link to Related Functions
+
+Reference related functions in documentation:
+
+```lua
+--- Closes a buffer
+---
+--- See also:
+--- - |vim.api.nvim_buf_delete()| for force deletion
+--- - |vim.api.nvim_buf_is_valid()| to check validity
+---
+--- @param bufnr number Buffer to close
+```
+
+## Writing Style
+
+### Grammar and Punctuation
+
+Pay attention to spelling and grammar. Comments should be readable as narrative text:
+
+- Use proper capitalization
+- Use complete sentences when appropriate
+- Be consistent with your style
+
+### Brevity vs. Clarity
+
+Be concise but not cryptic:
+
+<CodeGroup>
+```c Too Verbose
+/// This function is responsible for the initialization of the buffer
+/// structure by allocating the necessary memory and setting all fields
+/// to their appropriate default values.
+```
+
+```c Too Terse
+/// Init buf
+```
+
+```c Just Right
+/// Initializes a buffer with default values.
+```
+</CodeGroup>
+
+## CI and Validation
+
+### Automated Checks
+
+CI runs documentation validation:
+
+```bash
+# Run locally before committing
+make lintdoc
+```
+
+Common errors caught:
+- Missing function documentation
+- Invalid cross-references
+- Broken help tags
+- Formatting violations
+
+### Commit Message
+
+Document-only changes should use the `docs` type:
+
+```
+docs(lsp): improve formatting function documentation
+
+Problem:
+Documentation for vim.lsp.buf.format() was incomplete.
+
+Solution:
+Add examples and clarify timeout behavior.
+```
+
+## See Also
+
+- [C Code Style Guide](/development/code-style) - C coding standards
+- [Lua Style Guide](/development/lua-style) - Lua coding standards
+- [:help dev-doc](https://neovim.io/doc/user/dev.html#dev-doc) - Official documentation guide
+- [LuaLS Annotations](https://luals.github.io/wiki/annotations/) - Complete annotation reference

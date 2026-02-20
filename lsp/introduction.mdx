@@ -1,0 +1,221 @@
+---
+title: LSP Introduction
+description: Introduction to Neovim's built-in Language Server Protocol client
+---
+
+## What is LSP?
+
+Neovim includes a built-in **Language Server Protocol (LSP)** client that provides rich language features for code editing. The Language Server Protocol standardizes communication between editors and language servers, enabling features like:
+
+- **Go-to-definition** and **find references**
+- **Auto-completion** with semantic context
+- **Hover documentation** and signature help
+- **Code actions** (quick fixes, refactorings)
+- **Diagnostics** (errors, warnings, hints)
+- **Rename** symbols across your codebase
+- **Format** code according to style guidelines
+
+Unlike traditional tools like ctags, LSP servers perform semantic whole-project analysis, providing accurate and context-aware results.
+
+## Why Use Neovim's LSP?
+
+<CardGroup cols={2}>
+  <Card title="Built-in Client" icon="plug">
+    No external plugins required - LSP support is built directly into Neovim
+  </Card>
+  <Card title="Lua Framework" icon="code">
+    Powerful `vim.lsp` Lua API for customization and extension
+  </Card>
+  <Card title="Active Development" icon="rocket">
+    Continuously improved with new features and optimizations
+  </Card>
+  <Card title="Async by Design" icon="bolt">
+    Non-blocking architecture keeps your editor responsive
+  </Card>
+</CardGroup>
+
+## Architecture
+
+Neovim's LSP client follows a client-server architecture:
+
+```
+┌─────────────┐                    ┌──────────────┐
+│   Neovim    │                    │    LSP       │
+│   Client    │ ←── JSON-RPC ───→  │   Server     │
+│  (vim.lsp)  │                    │ (rust-analyzer,│
+│             │                    │  lua_ls, etc.)│
+└─────────────┘                    └──────────────┘
+```
+
+- **Client (Neovim)**: Manages connections, sends requests, receives notifications
+- **Server (Language-specific)**: Analyzes code, provides completions, diagnostics, etc.
+- **Communication**: JSON-RPC over stdio, TCP, or named pipes
+
+## Key Components
+
+### 1. LSP Client (`vim.lsp`)
+
+The core Lua module that provides:
+- **Client management**: Start, stop, and configure LSP clients
+- **Request handling**: Send requests and handle responses
+- **Event system**: Hook into LSP lifecycle events
+- **Utilities**: Helper functions for common operations
+
+### 2. LSP Configuration (`vim.lsp.config`)
+
+Define and share LSP server configurations:
+
+```lua
+vim.lsp.config['lua_ls'] = {
+  cmd = { 'lua-language-server' },
+  filetypes = { 'lua' },
+  root_markers = { '.luarc.json', '.git' },
+  settings = {
+    Lua = {
+      runtime = { version = 'LuaJIT' }
+    }
+  }
+}
+```
+
+### 3. Language Servers
+
+Third-party servers that provide language intelligence:
+- **lua_ls**: Lua
+- **rust_analyzer**: Rust
+- **typescript-language-server**: TypeScript/JavaScript
+- **pyright**: Python
+- **clangd**: C/C++
+
+See the [official server list](https://microsoft.github.io/language-server-protocol/implementors/servers/) for more.
+
+## How It Works
+
+<Steps>
+  <Step title="Define Configuration">
+    Create or use a config that specifies the server command, filetypes, and settings
+  </Step>
+  
+  <Step title="Enable the Server">
+    Use `vim.lsp.enable('server_name')` to activate the config
+  </Step>
+  
+  <Step title="Open a File">
+    When you open a file matching the configured filetype, Neovim automatically starts the server
+  </Step>
+  
+  <Step title="Attach to Buffer">
+    The client attaches to the buffer and triggers the `LspAttach` autocmd
+  </Step>
+  
+  <Step title="Use LSP Features">
+    LSP features become available via keymaps and commands
+  </Step>
+</Steps>
+
+## Default Features
+
+Neovim provides **sensible defaults** that work out of the box:
+
+### Global Keymaps
+
+These keymaps are available in all buffers:
+
+| Keymap | Function | Description |
+|--------|----------|-------------|
+| `gra` | `vim.lsp.buf.code_action()` | Show code actions |
+| `grn` | `vim.lsp.buf.rename()` | Rename symbol |
+| `grr` | `vim.lsp.buf.references()` | Find references |
+| `gri` | `vim.lsp.buf.implementation()` | Go to implementation |
+| `grt` | `vim.lsp.buf.type_definition()` | Go to type definition |
+| `gO` | `vim.lsp.buf.document_symbol()` | Show document symbols |
+| `K` | `vim.lsp.buf.hover()` | Show hover documentation |
+| `CTRL-S` | `vim.lsp.buf.signature_help()` | Signature help (Insert mode) |
+
+### Buffer Options
+
+When LSP attaches to a buffer:
+- `omnifunc` is set for `CTRL-X CTRL-O` completion
+- `tagfunc` enables `CTRL-]` for go-to-definition
+- `formatexpr` allows `gq` to format with LSP
+
+### Diagnostics
+
+Diagnostics are enabled by default with:
+- Virtual text showing errors inline
+- Signs in the gutter
+- Underlines for issues
+- Floating windows with `vim.diagnostic.open_float()`
+
+## Common Workflows
+
+### Basic Setup
+
+```lua
+-- 1. Define config
+vim.lsp.config['lua_ls'] = {
+  cmd = { 'lua-language-server' },
+  filetypes = { 'lua' },
+  root_markers = { '.luarc.json', '.git' },
+}
+
+-- 2. Enable config
+vim.lsp.enable('lua_ls')
+
+-- 3. Open a Lua file - LSP starts automatically!
+```
+
+### Custom Keymaps
+
+```lua
+-- Add buffer-local keymaps when LSP attaches
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    
+    -- Custom keymaps
+    vim.keymap.set('n', 'gd', vim.lsp.buf.definition, { buffer = args.buf })
+    vim.keymap.set('n', '<leader>ca', vim.lsp.buf.code_action, { buffer = args.buf })
+    
+    -- Enable inlay hints if supported
+    if client:supports_method('textDocument/inlayHint') then
+      vim.lsp.inlay_hint.enable(true, { bufnr = args.buf })
+    end
+  end,
+})
+```
+
+### Format on Save
+
+```lua
+vim.api.nvim_create_autocmd('BufWritePre', {
+  pattern = '*.lua',
+  callback = function()
+    vim.lsp.buf.format()
+  end,
+})
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/lsp/quickstart">
+    Get LSP running in 5 minutes
+  </Card>
+  <Card title="Configuration" icon="sliders" href="/lsp/configuration">
+    Learn advanced configuration options
+  </Card>
+  <Card title="Features" icon="sparkles" href="/lsp/completion">
+    Explore LSP features in detail
+  </Card>
+  <Card title="Troubleshooting" icon="wrench" href="/lsp/quickstart#troubleshooting">
+    Fix common issues
+  </Card>
+</CardGroup>
+
+## Resources
+
+- **Official LSP Spec**: https://microsoft.github.io/language-server-protocol/
+- **Neovim Help**: `:help lsp`
+- **LSP Configs**: https://github.com/neovim/nvim-lspconfig
+- **Server List**: https://microsoft.github.io/language-server-protocol/implementors/servers/

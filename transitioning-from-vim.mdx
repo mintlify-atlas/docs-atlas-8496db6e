@@ -1,0 +1,562 @@
+---
+title: Transitioning from Vim
+description: Guide for Vim users switching to Neovim
+---
+
+# Transitioning from Vim
+
+Neovim is emphatically a **fork of Vim**, not a clone. Compatibility with Vim (especially editor and Vimscript features) is maintained where possible. This guide helps existing Vim users make a smooth transition.
+
+<Tip>
+  Most Vim plugins work with Neovim out of the box, including Ruby and Python plugins.
+</Tip>
+
+## Quick Migration
+
+If you want to use your existing Vim configuration immediately:
+
+<Steps>
+  <Step title="Create init.vim">
+    Create your Neovim config file:
+    
+    ```vim
+    :exe 'edit '.stdpath('config').'/init.vim'
+    :write ++p
+    ```
+    
+    This creates the file at:
+    - **Linux/macOS**: `~/.config/nvim/init.vim`
+    - **Windows**: `~/AppData/Local/nvim/init.vim`
+  </Step>
+  
+  <Step title="Source Your Existing vimrc">
+    Add these lines to your new `init.vim`:
+    
+    ```vim
+    set runtimepath^=~/.vim runtimepath+=~/.vim/after
+    let &packpath = &runtimepath
+    source ~/.vimrc
+    ```
+    
+    This tells Neovim to:
+    - Use your existing Vim runtime path
+    - Load your existing `.vimrc` file
+  </Step>
+  
+  <Step title="Restart Neovim">
+    ```vim
+    :restart
+    ```
+    
+    Your existing Vim configuration is now loaded in Neovim!
+  </Step>
+</Steps>
+
+<Note>
+  See `:help nvim-from-vim` for the official documentation on transitioning.
+</Note>
+
+## Configuration Location
+
+Neovim follows the XDG base directory standard, so configuration files are in different locations:
+
+<CodeGroup>
+```bash Vim
+~/.vimrc              # Main config
+~/.vim/               # Runtime files
+```
+
+```bash Neovim (Linux/macOS)
+~/.config/nvim/init.vim      # or init.lua
+~/.config/nvim/              # Runtime files
+~/.local/share/nvim/         # Data (shada, swap, undo)
+~/.cache/nvim/               # Cache
+```
+
+```powershell Neovim (Windows)
+~/AppData/Local/nvim/init.vim           # or init.lua
+~/AppData/Local/nvim/                   # Runtime files
+~/AppData/Local/nvim-data/              # Data
+```
+</CodeGroup>
+
+<Tip>
+  You can check your config location with `:echo stdpath('config')`
+</Tip>
+
+## Portable Config (Cross-Platform)
+
+To share the same Neovim configuration across all machines:
+
+**On Windows**, create `~/AppData/Local/nvim/init.vim` with:
+
+```vim
+source ~/.config/nvim/init.vim
+```
+
+Now you can keep your config in `~/.config/nvim/` on all platforms!
+
+## Handling Compatibility Issues
+
+Your Vim configuration might not be entirely Neovim-compatible. Here's how to handle differences:
+
+### Guard Vim-Only Options
+
+Some Vim options don't exist in Neovim (e.g., `ttymouse` was removed because mouse support is always enabled):
+
+```vim
+if !has('nvim')
+  set ttymouse=xterm2
+endif
+```
+
+### Add Neovim-Specific Configuration
+
+```vim
+if has('nvim')
+  " Terminal mode keybinding
+  tnoremap <Esc> <C-\><C-n>
+  
+  " Use treesitter for syntax highlighting
+  lua require('nvim-treesitter.configs').setup { highlight = { enable = true } }
+endif
+```
+
+### Check Feature Availability
+
+For a more granular approach, use `exists()`:
+
+```vim
+if exists(':tnoremap')
+  tnoremap <Esc> <C-\><C-n>
+endif
+
+if exists('+termguicolors')
+  set termguicolors
+endif
+```
+
+## Key Differences
+
+### What's New in Neovim
+
+<CardGroup cols={2}>
+  <Card title="Built-in LSP" icon="code">
+    Native Language Server Protocol support for IDE features like autocompletion, go-to-definition, and diagnostics.
+    
+    See `:help lsp`
+  </Card>
+  
+  <Card title="Lua Configuration" icon="moon">
+    First-class Lua support for configuration and plugins. More performant than Vimscript.
+    
+    See `:help lua-guide`
+  </Card>
+  
+  <Card title="Tree-sitter" icon="tree">
+    Advanced syntax highlighting and code parsing using tree-sitter.
+    
+    See `:help treesitter`
+  </Card>
+  
+  <Card title="Async Everything" icon="bolt">
+    Built-in asynchronous job control and event loop for non-blocking operations.
+    
+    See `:help job-control`
+  </Card>
+  
+  <Card title="Terminal Emulator" icon="terminal">
+    Fully-featured, scriptable terminal emulator built into the editor.
+    
+    See `:help terminal`
+  </Card>
+  
+  <Card title="XDG Support" icon="folder">
+    Follows XDG base directory standards for config, data, and cache.
+    
+    See `:help base-directories`
+  </Card>
+</CardGroup>
+
+### What's Removed
+
+<Warning>
+  Some legacy Vim features have been removed from Neovim:
+</Warning>
+
+- **No Vi compatibility mode** - `nocompatible` is always set
+- **No Vim9script** - Use Lua instead for modern scripting
+- **Removed options**: `ttymouse`, `ttyfast`, and other terminal-specific options
+- **Removed commands**: `:smile`, `:smile!` (use emoji plugins instead)
+- **Removed features**: Built-in cscope (use LSP instead), some legacy terminal codes
+
+See `:help vim-differences` for the complete list.
+
+## Provider Support
+
+Neovim requires external providers for some features:
+
+### Python Provider
+
+```bash
+# Install pynvim
+pip install pynvim
+
+# Or with uv (recommended)
+uv tool install --upgrade pynvim
+```
+
+Then check:
+```vim
+:checkhealth provider
+```
+
+### Node.js Provider
+
+```bash
+npm install -g neovim
+```
+
+### Ruby Provider
+
+```bash
+gem install neovim
+```
+
+### Clipboard Provider
+
+For clipboard support, install one of these:
+
+<Tabs>
+  <Tab title="Linux">
+    ```bash
+    # X11
+    sudo apt install xclip
+    # or
+    sudo apt install xsel
+    
+    # Wayland
+    sudo apt install wl-clipboard
+    ```
+  </Tab>
+  
+  <Tab title="macOS">
+    Built-in (uses `pbcopy` and `pbpaste`)
+  </Tab>
+  
+  <Tab title="Windows">
+    Built-in (uses Windows clipboard API)
+  </Tab>
+</Tabs>
+
+Verify clipboard support:
+```vim
+:checkhealth provider.clipboard
+```
+
+## Migrating to Lua
+
+While Vimscript still works, Lua is the recommended way to configure Neovim.
+
+### Why Lua?
+
+- **Performance**: Significantly faster than Vimscript
+- **Modern**: Full-featured programming language with standard library
+- **First-class**: Direct access to Neovim's API
+- **Ecosystem**: Growing plugin ecosystem written in Lua
+
+### Converting Vimscript to Lua
+
+<CodeGroup>
+```vim Vimscript (init.vim)
+set number
+set relativenumber
+set tabstop=2
+set shiftwidth=2
+set expandtab
+
+let g:mapleader = ' '
+
+nnoremap <leader>w :w<CR>
+
+autocmd FileType python setlocal expandtab
+```
+
+```lua Lua (init.lua)
+vim.opt.number = true
+vim.opt.relativenumber = true
+vim.opt.tabstop = 2
+vim.opt.shiftwidth = 2
+vim.opt.expandtab = true
+
+vim.g.mapleader = ' '
+
+vim.keymap.set('n', '<leader>w', ':w<CR>')
+
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = 'python',
+  callback = function()
+    vim.opt_local.expandtab = true
+  end,
+})
+```
+</CodeGroup>
+
+### Running Vimscript from Lua
+
+You can execute Vimscript from Lua:
+
+```lua
+-- Single command
+vim.cmd('colorscheme gruvbox')
+
+-- Multiple commands
+vim.cmd [[
+  highlight Comment gui=italic
+  highlight Keyword gui=bold
+]]
+
+-- Or source a Vimscript file
+vim.cmd('source ~/.config/nvim/legacy.vim')
+```
+
+### Accessing Lua from Vimscript
+
+```vim
+" Execute Lua code
+:lua print('Hello from Lua!')
+
+" Execute Lua file
+:luafile ~/.config/nvim/config.lua
+
+" Call Lua function
+:lua require('mymodule').setup()
+```
+
+<Note>
+  See `:help lua-guide` for a comprehensive guide to Lua in Neovim.
+</Note>
+
+## Terminal Mode
+
+Neovim has a built-in terminal emulator, which is a major difference from Vim:
+
+```vim
+:terminal
+```
+
+### Exit Terminal Mode
+
+By default, use `<C-\><C-n>` to exit terminal mode. Many users remap this:
+
+```lua
+vim.keymap.set('t', '<Esc>', '<C-\\><C-n>', { desc = 'Exit terminal mode' })
+```
+
+### Terminal Navigation
+
+Easy window navigation from terminal:
+
+```lua
+vim.keymap.set('t', '<C-h>', '<C-\\><C-n><C-w>h')
+vim.keymap.set('t', '<C-j>', '<C-\\><C-n><C-w>j')
+vim.keymap.set('t', '<C-k>', '<C-\\><C-n><C-w>k')
+vim.keymap.set('t', '<C-l>', '<C-\\><C-n><C-w>l')
+```
+
+<Tip>
+  See `:help terminal` for complete terminal documentation.
+</Tip>
+
+## Plugin Management
+
+### Vim's Built-in Package Manager
+
+Neovim supports Vim 8's native package management:
+
+```bash
+# Install plugins to:
+~/.local/share/nvim/site/pack/*/start/
+~/.local/share/nvim/site/pack/*/opt/
+```
+
+### Modern Plugin Managers
+
+Popular plugin managers for Neovim:
+
+<Tabs>
+  <Tab title="lazy.nvim (Recommended)">
+    ```lua
+    -- Install lazy.nvim
+    local lazypath = vim.fn.stdpath('data') .. '/lazy/lazy.nvim'
+    if not vim.loop.fs_stat(lazypath) then
+      vim.fn.system({
+        'git', 'clone', '--filter=blob:none',
+        'https://github.com/folke/lazy.nvim.git',
+        '--branch=stable',
+        lazypath,
+      })
+    end
+    vim.opt.rtp:prepend(lazypath)
+    
+    -- Setup plugins
+    require('lazy').setup({
+      'nvim-telescope/telescope.nvim',
+      'neovim/nvim-lspconfig',
+      -- ... more plugins
+    })
+    ```
+  </Tab>
+  
+  <Tab title="packer.nvim">
+    ```lua
+    -- Install packer.nvim
+    local install_path = vim.fn.stdpath('data')..'/site/pack/packer/start/packer.nvim'
+    if vim.fn.empty(vim.fn.glob(install_path)) > 0 then
+      vim.fn.system({'git', 'clone', 'https://github.com/wbthomason/packer.nvim', install_path})
+    end
+    
+    require('packer').startup(function(use)
+      use 'wbthomason/packer.nvim'
+      use 'nvim-telescope/telescope.nvim'
+      -- ... more plugins
+    end)
+    ```
+  </Tab>
+  
+  <Tab title="vim-plug (Vimscript)">
+    ```vim
+    call plug#begin()
+    Plug 'nvim-telescope/telescope.nvim'
+    Plug 'neovim/nvim-lspconfig'
+    call plug#end()
+    ```
+  </Tab>
+</Tabs>
+
+## Built-in LSP
+
+One of Neovim's biggest advantages is the built-in Language Server Protocol client.
+
+### Basic LSP Setup
+
+```lua
+-- Install a language server first (e.g., npm install -g typescript-language-server)
+
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = {'typescript', 'javascript'},
+  callback = function()
+    vim.lsp.start({
+      name = 'typescript-language-server',
+      cmd = {'typescript-language-server', '--stdio'},
+    })
+  end,
+})
+
+-- LSP keybindings
+vim.keymap.set('n', 'gd', vim.lsp.buf.definition)
+vim.keymap.set('n', 'K', vim.lsp.buf.hover)
+vim.keymap.set('n', 'gr', vim.lsp.buf.references)
+vim.keymap.set('n', '<leader>rn', vim.lsp.buf.rename)
+vim.keymap.set('n', '<leader>ca', vim.lsp.buf.code_action)
+```
+
+### Using nvim-lspconfig
+
+For easier configuration, use `nvim-lspconfig`:
+
+```lua
+require('lspconfig').tsserver.setup{}
+require('lspconfig').rust_analyzer.setup{}
+require('lspconfig').pyright.setup{}
+```
+
+<Note>
+  See `:help lsp` for complete LSP documentation.
+</Note>
+
+## Health Check
+
+Neovim has a comprehensive health check system:
+
+```vim
+:checkhealth
+```
+
+This verifies:
+- Provider status (Python, Ruby, Node.js, Perl, clipboard)
+- Terminal capabilities
+- Plugin manager status
+- LSP configuration
+- Tree-sitter parsers
+
+<Tip>
+  Run `:checkhealth` after installation to ensure everything is set up correctly.
+</Tip>
+
+## Common Migration Issues
+
+<Accordion title="Colors look different">
+  Neovim enables 24-bit color by default. To match Vim's behavior:
+  
+  ```lua
+  vim.opt.termguicolors = false
+  ```
+  
+  Or update your colorscheme to support true color.
+</Accordion>
+
+<Accordion title="Plugin not working">
+  1. Check if it's Neovim-compatible (most are)
+  2. Run `:checkhealth` to see if providers are installed
+  3. Check plugin documentation for Neovim-specific setup
+  4. Look for a Neovim-native alternative
+</Accordion>
+
+<Accordion title="Spell files location changed">
+  Spell files are now in:
+  ```
+  ~/.local/share/nvim/site/spell/
+  ```
+  
+  You can copy your existing spell files there.
+</Accordion>
+
+<Accordion title="Python/Ruby/Node plugins fail">
+  Install the respective provider:
+  ```bash
+  pip install pynvim
+  gem install neovim
+  npm install -g neovim
+  ```
+  
+  Then run `:checkhealth provider`
+</Accordion>
+
+## Further Resources
+
+<CardGroup cols={2}>
+  <Card title="vim-differences" icon="scale-balanced" href="https://neovim.io/doc/user/vim_diff.html">
+    Complete reference of differences between Vim and Neovim
+  </Card>
+  
+  <Card title="nvim-features" icon="star" href="https://neovim.io/doc/user/vim_diff.html#nvim-features">
+    Full list of Neovim-specific features
+  </Card>
+  
+  <Card title="Lua Guide" icon="book" href="https://neovim.io/doc/user/lua-guide.html">
+    Comprehensive guide to Lua in Neovim
+  </Card>
+  
+  <Card title="API Documentation" icon="code" href="https://neovim.io/doc/user/api.html">
+    Neovim's API reference
+  </Card>
+</CardGroup>
+
+## Getting Help
+
+- `:help nvim-from-vim` - Transitioning guide
+- `:help vim-differences` - Complete differences list
+- `:help lua-guide` - Lua configuration guide
+- [Matrix Chat](https://app.element.io/#/room/#neovim:matrix.org) - Community support
+- [GitHub Discussions](https://github.com/neovim/neovim/discussions) - Q&A forum

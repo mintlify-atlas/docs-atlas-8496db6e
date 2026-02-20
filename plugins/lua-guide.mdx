@@ -1,0 +1,646 @@
+---
+title: Writing Plugins in Lua
+description: Comprehensive guide to developing Neovim plugins with Lua
+---
+
+Lua is the recommended language for writing Neovim plugins. It provides excellent performance, clean syntax, and full access to Neovim's API.
+
+## Why Lua?
+
+Neovim includes Lua 5.1 (via LuaJIT) as a built-in scripting engine. Lua plugins are:
+
+- **Fast**: JIT compilation provides near-native performance
+- **Simple**: Clean, consistent syntax with minimal boilerplate
+- **Powerful**: Full access to Neovim's API and async capabilities
+- **Modern**: First-class support for contemporary development patterns
+
+## Lua Fundamentals
+
+### Basic Concepts
+
+Lua uses three fundamental mechanisms:
+
+<Steps>
+<Step title="Tables">
+Tables are the universal container—they represent both lists and maps:
+
+```lua
+-- Array (list)
+local list = { 'a', 'b', 'c' }
+print(list[1])  -- 'a' (1-indexed!)
+
+-- Dictionary (map)
+local dict = { key = 'value', count = 42 }
+print(dict.key)  -- 'value'
+
+-- Mixed
+local mixed = { 'first', second = 2, [3] = 'third' }
+```
+</Step>
+
+<Step title="Closures">
+Every scope is a closure—functions, modules, and blocks all work the same:
+
+```lua
+local function make_counter()
+  local count = 0
+  return function()
+    count = count + 1
+    return count
+  end
+end
+
+local counter = make_counter()
+print(counter())  -- 1
+print(counter())  -- 2
+```
+</Step>
+
+<Step title="Coroutines">
+Cooperative multithreading for async operations:
+
+```lua
+local co = coroutine.create(function()
+  print('coroutine started')
+  coroutine.yield('yielded value')
+  print('coroutine resumed')
+end)
+
+coroutine.resume(co)  -- prints: coroutine started
+```
+</Step>
+</Steps>
+
+### Lua in Neovim
+
+Neovim provides multiple ways to execute Lua code:
+
+```vim
+" Execute Lua from command line
+:lua print('Hello from Lua')
+
+" Execute and print result
+:lua =vim.version()
+
+" Execute Lua file
+:luafile ~/.config/nvim/script.lua
+
+" Execute buffer lines as Lua
+:'<,'>lua
+```
+
+## Plugin Structure
+
+A typical Lua plugin follows this structure:
+
+```
+myplugin/
+├── lua/
+│   └── myplugin/
+│       ├── init.lua        # Main entry point
+│       ├── config.lua      # Configuration management
+│       ├── commands.lua    # Command definitions
+│       └── utils.lua       # Utility functions
+├── plugin/
+│   └── myplugin.lua        # Auto-loaded setup
+└── doc/
+    └── myplugin.txt        # Help documentation
+```
+
+### Module Pattern
+
+Create modules that return a table:
+
+```lua
+-- lua/myplugin/init.lua
+local M = {}
+
+-- Private state (local to module)
+local state = {
+  initialized = false,
+  count = 0,
+}
+
+-- Public function
+M.setup = function(opts)
+  if state.initialized then
+    vim.notify('Already initialized', vim.log.levels.WARN)
+    return
+  end
+  
+  -- Store configuration
+  M.config = vim.tbl_deep_extend('force', {
+    enabled = true,
+    auto_save = false,
+  }, opts or {})
+  
+  state.initialized = true
+  M.init()
+end
+
+-- Internal initialization
+M.init = function()
+  require('myplugin.commands').setup()
+end
+
+return M
+```
+
+### Entry Point
+
+The `plugin/` directory contains auto-loaded code:
+
+```lua
+-- plugin/myplugin.lua
+if vim.g.loaded_myplugin then
+  return
+end
+vim.g.loaded_myplugin = 1
+
+-- Define user commands that trigger lazy loading
+vim.api.nvim_create_user_command('MyPlugin', function()
+  require('myplugin').setup()
+end, {
+  desc = 'Load and run MyPlugin',
+})
+```
+
+## Working with Buffers
+
+### Buffer Operations
+
+```lua
+-- Get current buffer
+local bufnr = vim.api.nvim_get_current_buf()
+
+-- Create new buffer
+local buf = vim.api.nvim_create_buf(false, true)  -- not listed, scratch
+
+-- Read buffer content
+local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+print('Buffer has ' .. #lines .. ' lines')
+
+-- Modify buffer content
+vim.api.nvim_buf_set_lines(bufnr, 0, 1, false, {'New first line'})
+
+-- Append to buffer
+local line_count = vim.api.nvim_buf_line_count(bufnr)
+vim.api.nvim_buf_set_lines(bufnr, line_count, line_count, false, {'Appended'})
+
+-- Get buffer name
+local name = vim.api.nvim_buf_get_name(bufnr)
+
+-- Set buffer options
+vim.api.nvim_set_option_value('filetype', 'lua', { buf = bufnr })
+vim.api.nvim_set_option_value('modifiable', false, { buf = bufnr })
+```
+
+### Buffer Variables
+
+```lua
+-- Set buffer variable
+vim.b[bufnr].myplugin_enabled = true
+
+-- Get buffer variable
+if vim.b[bufnr].myplugin_enabled then
+  print('Plugin enabled for this buffer')
+end
+
+-- Alternative API syntax
+vim.api.nvim_buf_set_var(bufnr, 'last_check', os.time())
+local last = vim.api.nvim_buf_get_var(bufnr, 'last_check')
+```
+
+### Buffer Attachments
+
+Subscribe to buffer changes:
+
+```lua
+vim.api.nvim_buf_attach(bufnr, false, {
+  on_lines = function(_, buf, changedtick, firstline, lastline, new_lastline)
+    print(string.format(
+      'Lines %d-%d changed to %d-%d',
+      firstline, lastline, firstline, new_lastline
+    ))
+  end,
+  
+  on_changedtick = function(_, buf, changedtick)
+    print('Buffer changed: ' .. changedtick)
+  end,
+  
+  on_detach = function(_, buf)
+    print('Detached from buffer ' .. buf)
+  end,
+})
+```
+
+## Working with Windows
+
+### Window Operations
+
+```lua
+-- Get current window
+local win = vim.api.nvim_get_current_win()
+
+-- Open buffer in new window
+vim.cmd('split')
+local new_win = vim.api.nvim_get_current_win()
+vim.api.nvim_win_set_buf(new_win, bufnr)
+
+-- Get/set cursor position
+local pos = vim.api.nvim_win_get_cursor(win)  -- {row, col}
+vim.api.nvim_win_set_cursor(win, {1, 0})  -- line 1, column 0
+
+-- Window dimensions
+local width = vim.api.nvim_win_get_width(win)
+local height = vim.api.nvim_win_get_height(win)
+vim.api.nvim_win_set_width(win, 80)
+vim.api.nvim_win_set_height(win, 40)
+
+-- Window options
+vim.api.nvim_set_option_value('number', true, { win = win })
+vim.api.nvim_set_option_value('wrap', false, { win = win })
+```
+
+### Floating Windows
+
+Create popup windows:
+
+```lua
+local function create_float()
+  -- Create buffer for floating window
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, {
+    '╔════════════════╗',
+    '║  Hello Float!  ║',
+    '╚════════════════╝',
+  })
+  
+  -- Calculate center position
+  local width = 20
+  local height = 3
+  local ui = vim.api.nvim_list_uis()[1]
+  local win_width = ui.width
+  local win_height = ui.height
+  
+  -- Create floating window
+  local win = vim.api.nvim_open_win(buf, true, {
+    relative = 'editor',
+    width = width,
+    height = height,
+    col = (win_width - width) / 2,
+    row = (win_height - height) / 2,
+    style = 'minimal',
+    border = 'rounded',
+  })
+  
+  -- Set window options
+  vim.api.nvim_set_option_value('winhl', 'Normal:Normal', { win = win })
+  
+  return win
+end
+```
+
+## Keymaps and Commands
+
+### Setting Keymaps
+
+```lua
+-- Basic keymap
+vim.keymap.set('n', '<leader>h', ':echo "Hello"<CR>', {
+  desc = 'Say hello',
+})
+
+-- Keymap to Lua function
+vim.keymap.set('n', '<leader>f', function()
+  local file = vim.fn.expand('%:p')
+  print('Current file: ' .. file)
+end, { desc = 'Print current file' })
+
+-- Multiple modes
+vim.keymap.set({'n', 'v'}, '<leader>y', '"+y', {
+  desc = 'Yank to system clipboard',
+})
+
+-- Buffer-local keymap
+vim.keymap.set('n', '<leader>b', function()
+  print('Buffer-local map')
+end, {
+  buffer = true,  -- or buffer = bufnr
+  desc = 'Buffer-local action',
+})
+
+-- Expression mapping
+vim.keymap.set('i', '<Tab>', function()
+  return vim.fn.pumvisible() == 1 and '<C-n>' or '<Tab>'
+end, { expr = true })
+```
+
+### Creating Commands
+
+```lua
+-- Simple command
+vim.api.nvim_create_user_command('Hello', function()
+  print('Hello, world!')
+end, { desc = 'Greet the user' })
+
+-- Command with arguments
+vim.api.nvim_create_user_command('Greet', function(opts)
+  local name = opts.args
+  print('Hello, ' .. name .. '!')
+end, {
+  nargs = 1,
+  desc = 'Greet someone by name',
+})
+
+-- Command with completion
+vim.api.nvim_create_user_command('EditConfig', function(opts)
+  vim.cmd.edit('~/.config/nvim/' .. opts.args)
+end, {
+  nargs = 1,
+  complete = function()
+    return { 'init.lua', 'plugins.lua', 'keymaps.lua' }
+  end,
+})
+
+-- Command with range
+vim.api.nvim_create_user_command('Count', function(opts)
+  local count = opts.line2 - opts.line1 + 1
+  print(count .. ' lines selected')
+end, {
+  range = true,
+  desc = 'Count selected lines',
+})
+```
+
+## Autocommands
+
+### Creating Autocommands
+
+```lua
+-- Create augroup for organization
+local group = vim.api.nvim_create_augroup('MyPlugin', { clear = true })
+
+-- File save autocommand
+vim.api.nvim_create_autocmd('BufWritePre', {
+  group = group,
+  pattern = '*.lua',
+  callback = function(args)
+    print('Saving: ' .. args.file)
+    -- Format or validate before save
+  end,
+})
+
+-- Filetype-specific setup
+vim.api.nvim_create_autocmd('FileType', {
+  group = group,
+  pattern = { 'python', 'javascript' },
+  callback = function()
+    vim.opt_local.shiftwidth = 4
+    vim.opt_local.tabstop = 4
+  end,
+})
+
+-- Multiple events
+vim.api.nvim_create_autocmd({ 'BufEnter', 'BufWinEnter' }, {
+  group = group,
+  pattern = '*',
+  callback = function(args)
+    print('Entered buffer: ' .. args.buf)
+  end,
+})
+
+-- Nested autocommands
+vim.api.nvim_create_autocmd('User', {
+  group = group,
+  pattern = 'MyPluginReady',
+  callback = function()
+    vim.notify('MyPlugin is ready!', vim.log.levels.INFO)
+  end,
+})
+
+-- Trigger custom event
+vim.api.nvim_exec_autocmds('User', { pattern = 'MyPluginReady' })
+```
+
+## Error Handling
+
+### Result-or-Message Pattern
+
+```lua
+-- Return nil on error, with error message
+local function safe_read_file(path)
+  local file, err = io.open(path, 'r')
+  if not file then
+    return nil, 'Failed to open file: ' .. err
+  end
+  
+  local content = file:read('*a')
+  file:close()
+  return content
+end
+
+-- Caller can assert or handle error
+local content = assert(safe_read_file('config.txt'))
+
+-- Or handle explicitly
+local content, err = safe_read_file('config.txt')
+if not content then
+  vim.notify('Error: ' .. err, vim.log.levels.ERROR)
+  return
+end
+```
+
+### Protected Calls
+
+```lua
+-- pcall: protected call
+local success, result = pcall(function()
+  return vim.api.nvim_buf_get_var(0, 'nonexistent')
+end)
+
+if not success then
+  print('Error: ' .. result)
+end
+
+-- xpcall: protected call with error handler
+local function error_handler(err)
+  print('Error occurred: ' .. err)
+  print(debug.traceback())
+end
+
+xpcall(function()
+  error('Something went wrong')
+end, error_handler)
+```
+
+## Async Operations
+
+### Using vim.uv (libuv)
+
+```lua
+-- Timer example
+local timer = vim.uv.new_timer()
+timer:start(1000, 1000, vim.schedule_wrap(function()
+  print('Timer tick: ' .. os.time())
+end))
+
+-- Stop after 5 seconds
+vim.defer_fn(function()
+  timer:stop()
+  timer:close()
+end, 5000)
+
+-- File operations
+vim.uv.fs_open('file.txt', 'r', 438, function(err, fd)
+  if err then
+    print('Error opening file: ' .. err)
+    return
+  end
+  
+  vim.uv.fs_fstat(fd, function(err, stat)
+    if err then
+      vim.uv.fs_close(fd)
+      return
+    end
+    
+    vim.uv.fs_read(fd, stat.size, 0, function(err, data)
+      vim.uv.fs_close(fd)
+      if data then
+        vim.schedule(function()
+          print('File content: ' .. data)
+        end)
+      end
+    end)
+  end)
+end)
+```
+
+<Warning>
+Never call `vim.api.*` functions directly from async callbacks. Use `vim.schedule()` or `vim.schedule_wrap()` to defer execution to the main loop.
+</Warning>
+
+### Process Management
+
+```lua
+-- Start a job
+local job_id = vim.fn.jobstart({'ls', '-la'}, {
+  on_stdout = function(_, data, _)
+    if data then
+      print('Output: ' .. table.concat(data, '\n'))
+    end
+  end,
+  on_stderr = function(_, data, _)
+    if data then
+      print('Error: ' .. table.concat(data, '\n'))
+    end
+  end,
+  on_exit = function(_, exit_code, _)
+    print('Job exited with code: ' .. exit_code)
+  end,
+})
+
+-- Send data to job
+vim.fn.chansend(job_id, 'input data\n')
+
+-- Stop job
+vim.fn.jobstop(job_id)
+```
+
+## Testing
+
+### Unit Tests with Busted
+
+```lua
+-- tests/myplugin_spec.lua
+describe('myplugin', function()
+  local myplugin
+  
+  before_each(function()
+    myplugin = require('myplugin')
+  end)
+  
+  it('initializes with default config', function()
+    myplugin.setup()
+    assert.is_true(myplugin.config.enabled)
+  end)
+  
+  it('merges user config', function()
+    myplugin.setup({ enabled = false })
+    assert.is_false(myplugin.config.enabled)
+  end)
+end)
+```
+
+## Best Practices
+
+<Steps>
+<Step title="Use Local Variables">
+Always use `local` to avoid polluting the global namespace:
+
+```lua
+-- Good
+local function helper()
+  return 42
+end
+
+-- Bad
+function helper()  -- global!
+  return 42
+end
+```
+</Step>
+
+<Step title="Validate Inputs">
+Use `vim.validate()` for type checking:
+
+```lua
+function M.setup(opts)
+  vim.validate({
+    opts = { opts, 'table', true },
+  })
+  
+  opts = opts or {}
+  vim.validate({
+    enabled = { opts.enabled, 'boolean', true },
+    timeout = { opts.timeout, 'number', true },
+  })
+end
+```
+</Step>
+
+<Step title="Handle Errors Gracefully">
+Use protected calls for fallible operations:
+
+```lua
+local ok, result = pcall(vim.api.nvim_buf_get_var, 0, 'var')
+if not ok then
+  -- Handle error
+  result = default_value
+end
+```
+</Step>
+
+<Step title="Document Your API">
+Use LuaLS annotations:
+
+```lua
+--- Setup the plugin
+---@param opts? {enabled?: boolean, timeout?: number}
+M.setup = function(opts)
+  -- implementation
+end
+```
+</Step>
+</Steps>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Plugin Architecture" icon="diagram-project" href="/plugins/plugin-architecture">
+    Learn design patterns and best practices
+  </Card>
+  <Card title="API Reference" icon="book" href="/api">
+    Complete API documentation
+  </Card>
+</CardGroup>

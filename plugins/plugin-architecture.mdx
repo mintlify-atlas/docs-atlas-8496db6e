@@ -1,0 +1,763 @@
+---
+title: Plugin Structure and Best Practices
+description: Design patterns, architecture guidelines, and best practices for Neovim plugins
+---
+
+Building maintainable, performant, and user-friendly plugins requires thoughtful architecture and adherence to best practices. This guide covers plugin design patterns used by the Neovim ecosystem.
+
+## Directory Structure
+
+A well-organized plugin follows this structure:
+
+```
+myplugin/
+├── lua/
+│   └── myplugin/
+│       ├── init.lua           # Main entry point
+│       ├── config.lua         # Configuration management
+│       ├── commands.lua       # User commands
+│       ├── keymaps.lua        # Keymap definitions
+│       ├── autocmds.lua       # Autocommand setup
+│       ├── health.lua         # Health check
+│       └── utils/
+│           ├── init.lua       # Utility functions
+│           └── async.lua      # Async helpers
+├── plugin/
+│   └── myplugin.lua           # Auto-loaded entry point
+├── doc/
+│   ├── myplugin.txt           # Vimdoc help file
+│   └── tags                   # Help tags (generated)
+├── tests/
+│   ├── myplugin_spec.lua      # Unit tests
+│   └── minimal_init.lua       # Minimal test config
+├── README.md                  # Project documentation
+├── LICENSE                    # License file
+└── .luarc.json                # LuaLS configuration
+```
+
+## Module Design Pattern
+
+The standard pattern for Lua modules:
+
+```lua
+-- lua/myplugin/init.lua
+local M = {}
+
+-- Private state (local to module)
+local state = {
+  initialized = false,
+  config = {},
+}
+
+-- Default configuration
+local defaults = {
+  enabled = true,
+  auto_start = true,
+  timeout = 5000,
+  on_complete = nil,
+}
+
+--- Setup the plugin
+---@param opts? table Plugin configuration
+M.setup = function(opts)
+  -- Prevent double initialization
+  if state.initialized then
+    vim.notify('myplugin: already initialized', vim.log.levels.WARN)
+    return
+  end
+  
+  -- Merge user config with defaults
+  state.config = vim.tbl_deep_extend('force', defaults, opts or {})
+  
+  -- Initialize submodules
+  require('myplugin.commands').setup(state.config)
+  require('myplugin.autocmds').setup(state.config)
+  
+  state.initialized = true
+  
+  -- Auto-start if configured
+  if state.config.auto_start then
+    M.start()
+  end
+end
+
+--- Get current configuration
+---@return table
+M.get_config = function()
+  return vim.deepcopy(state.config)
+end
+
+--- Start the plugin
+M.start = function()
+  if not state.initialized then
+    vim.notify('myplugin: not initialized, call setup() first', vim.log.levels.ERROR)
+    return
+  end
+  -- Implementation
+end
+
+return M
+```
+
+## Configuration Management
+
+### User-Facing Setup API
+
+<CodeGroup>
+```lua Plugin Configuration
+-- lua/myplugin/config.lua
+local M = {}
+
+--- @class MyPlugin.Config
+--- @field enabled boolean Enable the plugin
+--- @field timeout number Timeout in milliseconds
+--- @field on_complete? function Callback on completion
+--- @field adapters table<string, MyPlugin.Adapter> Custom adapters
+
+--- @class MyPlugin.Adapter
+--- @field name string Adapter name
+--- @field setup function Setup function
+
+--- Default configuration
+--- @type MyPlugin.Config
+M.defaults = {
+  enabled = true,
+  timeout = 5000,
+  on_complete = nil,
+  adapters = {},
+}
+
+--- Current configuration
+--- @type MyPlugin.Config
+M.options = {}
+
+--- Setup configuration
+--- @param opts? MyPlugin.Config|table User configuration
+M.setup = function(opts)
+  M.options = vim.tbl_deep_extend('force', M.defaults, opts or {})
+  
+  -- Validate configuration
+  vim.validate({
+    enabled = { M.options.enabled, 'boolean' },
+    timeout = { M.options.timeout, 'number' },
+    on_complete = { M.options.on_complete, 'function', true },
+    adapters = { M.options.adapters, 'table' },
+  })
+  
+  return M.options
+end
+
+--- Get configuration value
+--- @param key string Configuration key
+--- @return any
+M.get = function(key)
+  return M.options[key]
+end
+
+--- Set configuration value
+--- @param key string Configuration key
+--- @param value any Configuration value
+M.set = function(key, value)
+  M.options[key] = value
+end
+
+return M
+```
+
+```lua User Setup
+-- User's init.lua
+require('myplugin').setup({
+  enabled = true,
+  timeout = 10000,
+  on_complete = function(result)
+    print('Completed:', result)
+  end,
+  adapters = {
+    custom = {
+      name = 'custom',
+      setup = function()
+        -- Custom adapter setup
+      end,
+    },
+  },
+})
+```
+</CodeGroup>
+
+### Configuration Validation
+
+```lua
+--- Validate and normalize configuration
+--- @param opts table User-provided configuration
+--- @return table Validated configuration
+local function validate_config(opts)
+  -- Type validation
+  vim.validate({
+    enabled = { opts.enabled, 'boolean', true },
+    timeout = { opts.timeout, 'number', true },
+    on_complete = { opts.on_complete, 'function', true },
+  })
+  
+  -- Range validation
+  if opts.timeout and opts.timeout < 0 then
+    error('timeout must be non-negative')
+  end
+  
+  -- Enum validation
+  local valid_log_levels = { 'debug', 'info', 'warn', 'error' }
+  if opts.log_level and not vim.tbl_contains(valid_log_levels, opts.log_level) then
+    error('invalid log_level: ' .. opts.log_level)
+  end
+  
+  return opts
+end
+```
+
+## Command Organization
+
+```lua
+-- lua/myplugin/commands.lua
+local M = {}
+local config = require('myplugin.config')
+
+--- Setup user commands
+M.setup = function()
+  -- Main command with subcommands
+  vim.api.nvim_create_user_command('MyPlugin', function(opts)
+    local args = opts.fargs
+    local subcommand = args[1]
+    
+    if subcommand == 'start' then
+      M.start()
+    elseif subcommand == 'stop' then
+      M.stop()
+    elseif subcommand == 'status' then
+      M.status()
+    elseif subcommand == 'config' then
+      M.show_config()
+    else
+      vim.notify('Unknown subcommand: ' .. subcommand, vim.log.levels.ERROR)
+    end
+  end, {
+    nargs = '+',
+    desc = 'MyPlugin commands',
+    complete = function(arg_lead, cmdline, cursor_pos)
+      local subcommands = { 'start', 'stop', 'status', 'config' }
+      return vim.tbl_filter(function(cmd)
+        return cmd:match('^' .. arg_lead)
+      end, subcommands)
+    end,
+  })
+  
+  -- Convenience commands
+  vim.api.nvim_create_user_command('MyPluginStart', M.start, {
+    desc = 'Start MyPlugin',
+  })
+  
+  vim.api.nvim_create_user_command('MyPluginStop', M.stop, {
+    desc = 'Stop MyPlugin',
+  })
+end
+
+M.start = function()
+  require('myplugin').start()
+  vim.notify('MyPlugin started', vim.log.levels.INFO)
+end
+
+M.stop = function()
+  require('myplugin').stop()
+  vim.notify('MyPlugin stopped', vim.log.levels.INFO)
+end
+
+M.status = function()
+  local status = require('myplugin').get_status()
+  vim.notify(string.format('MyPlugin status: %s', status), vim.log.levels.INFO)
+end
+
+M.show_config = function()
+  local cfg = config.options
+  vim.notify(vim.inspect(cfg), vim.log.levels.INFO)
+end
+
+return M
+```
+
+## Autocommand Patterns
+
+```lua
+-- lua/myplugin/autocmds.lua
+local M = {}
+
+--- Setup autocommands
+M.setup = function(opts)
+  -- Create augroup
+  local group = vim.api.nvim_create_augroup('MyPlugin', { clear = true })
+  
+  -- File type specific setup
+  vim.api.nvim_create_autocmd('FileType', {
+    group = group,
+    pattern = { 'lua', 'python', 'javascript' },
+    callback = function(args)
+      M.on_filetype(args.buf, args.match)
+    end,
+  })
+  
+  -- Buffer events
+  vim.api.nvim_create_autocmd({ 'BufEnter', 'BufWinEnter' }, {
+    group = group,
+    callback = function(args)
+      M.on_buf_enter(args.buf, args.file)
+    end,
+  })
+  
+  -- Save events
+  if opts.format_on_save then
+    vim.api.nvim_create_autocmd('BufWritePre', {
+      group = group,
+      callback = function(args)
+        M.format_buffer(args.buf)
+      end,
+    })
+  end
+  
+  -- LSP attach
+  vim.api.nvim_create_autocmd('LspAttach', {
+    group = group,
+    callback = function(args)
+      M.on_lsp_attach(args.buf, args.data.client_id)
+    end,
+  })
+end
+
+M.on_filetype = function(bufnr, filetype)
+  -- Setup buffer-specific configuration
+  local keymaps = require('myplugin.keymaps')
+  keymaps.setup_buffer(bufnr)
+end
+
+M.on_buf_enter = function(bufnr, file)
+  -- Handle buffer enter
+end
+
+M.format_buffer = function(bufnr)
+  -- Format buffer before save
+end
+
+M.on_lsp_attach = function(bufnr, client_id)
+  -- Setup LSP-specific features
+end
+
+return M
+```
+
+## Async Patterns
+
+### Using vim.uv (libuv)
+
+```lua
+-- lua/myplugin/async.lua
+local M = {}
+
+--- Read file asynchronously
+--- @param path string File path
+--- @param callback fun(err: string?, data: string?) Completion callback
+M.read_file = function(path, callback)
+  vim.uv.fs_open(path, 'r', 438, function(err, fd)
+    if err then
+      callback(err, nil)
+      return
+    end
+    
+    vim.uv.fs_fstat(fd, function(err, stat)
+      if err then
+        vim.uv.fs_close(fd)
+        callback(err, nil)
+        return
+      end
+      
+      vim.uv.fs_read(fd, stat.size, 0, function(err, data)
+        vim.uv.fs_close(fd)
+        callback(err, data)
+      end)
+    end)
+  end)
+end
+
+--- Write file asynchronously
+--- @param path string File path
+--- @param data string File contents
+--- @param callback fun(err: string?) Completion callback
+M.write_file = function(path, data, callback)
+  vim.uv.fs_open(path, 'w', 438, function(err, fd)
+    if err then
+      callback(err)
+      return
+    end
+    
+    vim.uv.fs_write(fd, data, -1, function(err)
+      vim.uv.fs_close(fd)
+      callback(err)
+    end)
+  end)
+end
+
+--- Debounce function calls
+--- @param fn function Function to debounce
+--- @param timeout number Timeout in milliseconds
+--- @return function Debounced function
+M.debounce = function(fn, timeout)
+  local timer = vim.uv.new_timer()
+  
+  return function(...)
+    local args = { ... }
+    timer:stop()
+    timer:start(timeout, 0, function()
+      vim.schedule_wrap(fn)(unpack(args))
+    end)
+  end
+end
+
+--- Throttle function calls
+--- @param fn function Function to throttle
+--- @param timeout number Timeout in milliseconds
+--- @return function Throttled function
+M.throttle = function(fn, timeout)
+  local timer = vim.uv.new_timer()
+  local running = false
+  
+  return function(...)
+    if running then
+      return
+    end
+    
+    running = true
+    fn(...)
+    
+    timer:start(timeout, 0, function()
+      running = false
+    end)
+  end
+end
+
+return M
+```
+
+## Health Checks
+
+```lua
+-- lua/myplugin/health.lua
+local M = {}
+
+local health = vim.health or require('health')
+
+M.check = function()
+  health.start('myplugin')
+  
+  -- Check Neovim version
+  if vim.fn.has('nvim-0.9.0') == 1 then
+    health.ok('Neovim >= 0.9.0')
+  else
+    health.error('Neovim >= 0.9.0 required')
+  end
+  
+  -- Check dependencies
+  local has_plenary = pcall(require, 'plenary')
+  if has_plenary then
+    health.ok('plenary.nvim installed')
+  else
+    health.warn('plenary.nvim not found (optional)')
+  end
+  
+  -- Check external tools
+  if vim.fn.executable('rg') == 1 then
+    health.ok('ripgrep found: ' .. vim.fn.exepath('rg'))
+  else
+    health.warn('ripgrep not found (recommended)')
+  end
+  
+  -- Check configuration
+  local config = require('myplugin.config').options
+  if config.enabled then
+    health.ok('Plugin enabled')
+  else
+    health.info('Plugin disabled in config')
+  end
+  
+  -- Check plugin state
+  local ok, myplugin = pcall(require, 'myplugin')
+  if ok then
+    local status = myplugin.get_status()
+    health.info('Plugin status: ' .. status)
+  end
+end
+
+return M
+```
+
+Users check health with:
+```vim
+:checkhealth myplugin
+```
+
+## Error Handling
+
+```lua
+-- Error handling utilities
+local M = {}
+
+--- Safely call function and handle errors
+--- @param fn function Function to call
+--- @param ... any Arguments
+--- @return boolean success, any result
+M.try = function(fn, ...)
+  local success, result = pcall(fn, ...)
+  if not success then
+    vim.notify(
+      string.format('Error: %s', result),
+      vim.log.levels.ERROR
+    )
+  end
+  return success, result
+end
+
+--- Safe function wrapper that notifies on error
+--- @param fn function Function to wrap
+--- @return function Wrapped function
+M.safe = function(fn)
+  return function(...)
+    return M.try(fn, ...)
+  end
+end
+
+--- Result-or-error pattern
+--- @param fn function Function that may fail
+--- @return any|nil result, string|nil error
+M.result_or_error = function(fn)
+  local success, result = pcall(fn)
+  if success then
+    return result, nil
+  else
+    return nil, result
+  end
+end
+
+return M
+```
+
+## Testing
+
+### Unit Test Structure
+
+```lua
+-- tests/myplugin_spec.lua
+describe('myplugin', function()
+  local myplugin
+  
+  before_each(function()
+    -- Reset state before each test
+    package.loaded['myplugin'] = nil
+    myplugin = require('myplugin')
+  end)
+  
+  describe('setup', function()
+    it('initializes with default config', function()
+      myplugin.setup()
+      local config = myplugin.get_config()
+      assert.is_true(config.enabled)
+    end)
+    
+    it('merges user config', function()
+      myplugin.setup({ enabled = false })
+      local config = myplugin.get_config()
+      assert.is_false(config.enabled)
+    end)
+    
+    it('validates config types', function()
+      assert.has_error(function()
+        myplugin.setup({ enabled = 'invalid' })
+      end)
+    end)
+  end)
+  
+  describe('commands', function()
+    before_each(function()
+      myplugin.setup()
+    end)
+    
+    it('defines user commands', function()
+      local commands = vim.api.nvim_get_commands({})
+      assert.is_not_nil(commands.MyPlugin)
+    end)
+  end)
+end)
+```
+
+### Minimal Test Configuration
+
+```lua
+-- tests/minimal_init.lua
+-- Minimal config for testing
+local plenary_dir = os.getenv('PLENARY_DIR') or '/tmp/plenary.nvim'
+local myplugin_dir = vim.fn.getcwd()
+
+vim.opt.rtp:append(plenary_dir)
+vim.opt.rtp:append(myplugin_dir)
+
+vim.cmd('runtime plugin/plenary.vim')
+require('plenary.busted')
+```
+
+## Documentation
+
+### Vimdoc Help File
+
+```
+*myplugin.txt*  Plugin for doing awesome things
+
+==============================================================================
+CONTENTS                                                 *myplugin-contents*
+
+  1. Introduction .......................... |myplugin-introduction|
+  2. Setup ................................ |myplugin-setup|
+  3. Configuration ........................ |myplugin-configuration|
+  4. Commands ............................. |myplugin-commands|
+  5. API .................................. |myplugin-api|
+
+==============================================================================
+INTRODUCTION                                         *myplugin-introduction*
+
+MyPlugin is a Neovim plugin that does awesome things.
+
+==============================================================================
+SETUP                                                       *myplugin-setup*
+
+Add to your configuration:
+>
+  require('myplugin').setup({
+    enabled = true,
+    timeout = 5000,
+  })
+<
+==============================================================================
+CONFIGURATION                                       *myplugin-configuration*
+
+                                                      *myplugin-config-enabled*
+enabled~
+    Type: `boolean`, Default: `true`
+    Enable or disable the plugin.
+
+                                                      *myplugin-config-timeout*
+timeout~
+    Type: `number`, Default: `5000`
+    Timeout in milliseconds.
+
+==============================================================================
+COMMANDS                                                 *myplugin-commands*
+
+                                                                  *:MyPlugin*
+:MyPlugin {subcommand}
+    Main command with subcommands:
+    - `start`: Start the plugin
+    - `stop`: Stop the plugin
+    - `status`: Show plugin status
+
+==============================================================================
+API                                                           *myplugin-api*
+
+myplugin.setup({opts})                                    *myplugin.setup()*
+    Setup the plugin.
+
+    Parameters:~
+        {opts} (table) Configuration options
+
+myplugin.start()                                          *myplugin.start()*
+    Start the plugin.
+
+myplugin.stop()                                            *myplugin.stop()*
+    Stop the plugin.
+
+ vim:tw=78:ts=8:ft=help:norl:
+```
+
+## Performance Optimization
+
+<Steps>
+<Step title="Lazy Load Modules">
+```lua
+-- Bad: Load everything upfront
+local utils = require('myplugin.utils')
+local parser = require('myplugin.parser')
+
+-- Good: Load on demand
+M.process = function()
+  local utils = require('myplugin.utils')
+  utils.process()
+end
+```
+</Step>
+
+<Step title="Cache Expensive Operations">
+```lua
+local cache = {}
+
+M.get_data = function(key)
+  if cache[key] then
+    return cache[key]
+  end
+  
+  local data = expensive_operation(key)
+  cache[key] = data
+  return data
+end
+```
+</Step>
+
+<Step title="Debounce Frequent Calls">
+```lua
+local async = require('myplugin.async')
+
+local on_change = async.debounce(function()
+  -- Expensive operation
+end, 500)
+
+vim.api.nvim_create_autocmd('TextChanged', {
+  callback = on_change,
+})
+```
+</Step>
+</Steps>
+
+## Best Practices Summary
+
+<CardGroup cols={2}>
+  <Card title="Module Organization" icon="folder-tree">
+    - Use `M = {}` pattern
+    - Keep state local
+    - Export minimal API
+  </Card>
+  
+  <Card title="Configuration" icon="gear">
+    - Provide sensible defaults
+    - Validate user input
+    - Document all options
+  </Card>
+  
+  <Card title="Error Handling" icon="triangle-exclamation">
+    - Use pcall for fallible operations
+    - Provide helpful error messages
+    - Don't crash Neovim
+  </Card>
+  
+  <Card title="Performance" icon="gauge-high">
+    - Lazy load modules
+    - Cache expensive operations
+    - Use async for I/O
+  </Card>
+</CardGroup>
+
+## Resources
+
+- **Plugin Guidelines**: `:help write-plugin`
+- **Lua Guide**: `:help lua-guide`
+- **API Reference**: `:help api`
+- **Best Practices**: `:help dev-guidelines`

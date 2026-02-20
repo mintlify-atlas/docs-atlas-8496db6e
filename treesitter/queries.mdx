@@ -1,0 +1,370 @@
+---
+title: Writing Queries
+description: Learn Tree-sitter query syntax, predicates, and directives
+---
+
+Tree-sitter queries are written in a Lisp-like language to extract information from parsed syntax trees. Queries are used for highlighting, injections, folding, and more.
+
+## Query Basics
+
+Queries match patterns in the abstract syntax tree (AST) and capture specific nodes.
+
+### Basic Pattern Matching
+
+```query
+; Match a function declaration
+(function_declaration) @function
+
+; Match with field constraints
+(function_declaration
+  name: (identifier) @function.name)
+
+; Match multiple node types
+[
+  (if_statement)
+  (while_statement)
+  (for_statement)
+] @control.flow
+```
+
+### Named Captures
+
+Captures assign names to matched nodes:
+
+```query
+; Capture the function name
+(function_declaration
+  name: (identifier) @function.name)
+
+; Multiple captures in one pattern
+(function_call
+  function: (identifier) @function.call
+  arguments: (arguments) @function.args)
+```
+
+## Predicates
+
+Predicates add conditional matching to patterns. They start with `#` and are evaluated at query time.
+
+### String Matching
+
+<CodeGroup>
+```query eq?
+; Match specific text
+((identifier) @variable.builtin
+  (#eq? @variable.builtin "self"))
+
+; Compare two captures
+((node1) @left (node2) @right
+  (#eq? @left @right))
+```
+
+```query match?
+; Match with regex (Vim regex)
+((identifier) @constant
+  (#match? @constant "^[A-Z_]+$"))
+
+; Lua patterns
+((identifier) @private
+  (#lua-match? @private "^_"))
+```
+
+```query contains?
+; Check substring
+((identifier) @foo
+  (#contains? @foo "foo"))
+
+; Multiple substrings (all must match)
+((identifier) @foo-bar
+  (#contains? @foo-bar "foo" "bar"))
+```
+
+```query any-of?
+; Match any of several strings (optimized)
+((identifier) @keyword
+  (#any-of? @keyword "begin" "end" "class" "def"))
+```
+</CodeGroup>
+
+### Structural Predicates
+
+```query
+; Check ancestor nodes
+((identifier) @variable.builtin
+  (#any-of? @variable.builtin "begin" "end")
+  (#has-ancestor? @variable.builtin range_expression))
+
+; Check parent node
+(((field_expression
+     (field_identifier) @method)) @_parent
+  (#has-parent? @_parent template_method function_declarator))
+```
+
+### Quantified Predicates
+
+For patterns with quantifiers (`+`, `*`), use `any-` prefixed predicates:
+
+```query
+; Matches if ANY comment contains "TODO"
+(((comment)+ @comment)
+  (#any-match? @comment "TODO"))
+
+; Without any- prefix, ALL comments must match
+(((comment)+ @comment)
+  (#match? @comment "TODO"))
+```
+
+### Negation
+
+Prefix any predicate with `not-` to negate it:
+
+```query
+; Match identifiers that are NOT "self"
+((identifier) @variable
+  (#not-eq? @variable "self"))
+
+; Identifiers that DON'T match pattern
+((identifier) @variable
+  (#not-match? @variable "^[A-Z]"))
+```
+
+## Directives
+
+Directives set metadata or perform side effects. They end with `!`.
+
+### set! Directive
+
+Set metadata on captures or matches:
+
+```query
+; Set capture metadata
+((identifier) @foo
+  (#set! @foo kind "parameter"))
+
+; Set match metadata
+((node1) @left (node2) @right
+  (#set! type "pair"))
+
+; Set priority for highlighting
+((codeblock) @markup.raw.block
+  (#set! priority 90))
+```
+
+### offset! Directive
+
+Adjust the range of a captured node:
+
+```query
+; Trim one character from each side
+((identifier) @constant
+  (#offset! @constant 0 1 0 -1))
+
+; Parameters: start_row, start_col, end_row, end_col
+```
+
+### gsub! Directive
+
+Transform node text with Lua patterns:
+
+```query
+; Extract file extension
+((string) @filename
+  (#gsub! @filename ".*%.(.*)" "%1"))
+```
+
+### trim! Directive
+
+Remove whitespace from captured nodes:
+
+```query
+; Trim blank lines from end (default)
+(#trim! @fold)
+
+; Trim blank lines from both sides
+(#trim! @fold 1 0 1 0)
+
+; Trim all whitespace
+(#trim! @fold 1 1 1 1)
+
+; Parameters: trim_start_lines, trim_start_chars, 
+;             trim_end_lines, trim_end_chars
+```
+
+## Real-World Examples
+
+### Highlighting Built-ins
+
+```query
+; From Lua highlights
+(identifier) @variable.builtin
+  (#any-of? @variable.builtin
+    "self" "_ENV" "_G" "_VERSION"
+    "arg" "package" "require")
+```
+
+### Comment Annotations
+
+```query
+; Highlight TODO comments
+((comment) @comment.todo
+  (#match? @comment.todo "\\<(TODO|FIXME|XXX)\\>"))
+
+((comment) @comment.error
+  (#match? @comment.error "\\<(ERROR|BUG|HACK)\\>"))
+```
+
+### Language Injections
+
+From Lua's injection query:
+
+```query
+; Inject Vim script in vim.cmd() calls
+((function_call
+  name: (_) @_vimcmd_identifier
+  arguments: (arguments
+    (string
+      content: _ @injection.content)))
+  (#set! injection.language "vim")
+  (#any-of? @_vimcmd_identifier "vim.cmd" "vim.api.nvim_command"))
+
+; Inject Tree-sitter query language
+((function_call
+  name: (_) @_func
+  arguments: (arguments
+    .
+    (_)
+    .
+    (string
+      content: _ @injection.content)))
+  (#set! injection.language "query")
+  (#any-of? @_func "vim.treesitter.query.set" "vim.treesitter.query.parse"))
+```
+
+## Creating Queries
+
+<Steps>
+  <Step title="Inspect the syntax tree">
+    Open `:InspectTree` to see the AST structure:
+    ```vim
+    :InspectTree
+    ```
+  </Step>
+  
+  <Step title="Write a query file">
+    Create `queries/{lang}/highlights.scm` in your config:
+    ```query
+    ;; extends
+    ;; inherits: base_lang
+    
+    (your_pattern) @your.capture
+    ```
+  </Step>
+  
+  <Step title="Test with query editor">
+    Use `:EditQuery` to test queries interactively:
+    ```vim
+    :EditQuery lua
+    ```
+  </Step>
+  
+  <Step title="Load programmatically">
+    ```lua
+    -- Parse a query
+    local query = vim.treesitter.query.parse('lua', [[
+      (function_declaration
+        name: (identifier) @function.name)
+    ]])
+    
+    -- Iterate matches
+    local tree = vim.treesitter.get_parser():parse()[1]
+    for id, node, metadata in query:iter_captures(tree:root(), 0) do
+      print(query.captures[id], vim.treesitter.get_node_text(node, 0))
+    end
+    ```
+  </Step>
+</Steps>
+
+## Query Modelines
+
+Control query loading with modeline comments at the top of query files:
+
+```query
+;; inherits: typescript,jsx
+;; extends
+
+; Your custom patterns
+```
+
+- **`inherits:`** Include queries from other languages
+  - Use `(lang)` for optional inheritance
+  - Example: `;; inherits: c,(cpp)`
+
+- **`extends`** Merge with existing queries instead of replacing them
+
+## API Reference
+
+### Parsing Queries
+
+```lua
+-- Parse a query string
+local query = vim.treesitter.query.parse(lang, query_string)
+
+-- Get a named query from runtime
+local query = vim.treesitter.query.get(lang, 'highlights')
+
+-- Set a custom query
+vim.treesitter.query.set('lua', 'highlights', query_string)
+```
+
+### Iterating Matches
+
+```lua
+-- Iterate over captures
+for id, node, metadata in query:iter_captures(root, bufnr, start, end_) do
+  local capture_name = query.captures[id]
+  local text = vim.treesitter.get_node_text(node, bufnr)
+end
+
+-- Iterate over matches
+for pattern, match, metadata in query:iter_matches(root, bufnr, start, end_) do
+  for id, nodes in pairs(match) do
+    local capture_name = query.captures[id]
+  end
+end
+```
+
+### Custom Predicates
+
+```lua
+-- Add a custom predicate
+vim.treesitter.query.add_predicate('my-predicate?', function(match, pattern, bufnr, predicate)
+  -- Return true if predicate matches
+  local nodes = match[predicate[2]]
+  return my_check(nodes)
+end, { force = true })
+```
+
+### Custom Directives
+
+```lua
+-- Add a custom directive
+vim.treesitter.query.add_directive('my-directive!', function(match, pattern, bufnr, predicate, metadata)
+  -- Set metadata
+  local capture_id = predicate[2]
+  metadata[capture_id] = metadata[capture_id] or {}
+  metadata[capture_id].custom = predicate[3]
+end, { force = true })
+```
+
+## Query Performance
+
+- **Use `any-of?`** for multiple string matches (optimized with hash table)
+- **Avoid overly broad patterns** that match too many nodes
+- **Use predicates** to filter matches early
+- **Combine patterns** to reduce query complexity
+
+## See Also
+
+- [Syntax Highlighting](/treesitter/highlighting) - Using queries for highlights
+- [Language Injections](/treesitter/injections) - Injection query patterns
+- [Tree-sitter Query Syntax](https://tree-sitter.github.io/tree-sitter/using-parsers/queries/1-syntax.html) - Official documentation

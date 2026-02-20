@@ -1,0 +1,437 @@
+---
+title: Testing Neovim
+description: Complete guide to writing and running tests for Neovim
+---
+
+# Testing Neovim
+
+Neovim has a powerful yet simple test framework. Each test starts a new Nvim process (10-30ms) which is discarded after the test finishes. You assert stuff using `t.eq()` and `screen:expect()` (which automatically waits as needed).
+
+## Test Framework Overview
+
+Tests are broadly divided into three categories:
+
+- **Unit tests** (`test/unit/`) - Test individual C functions using LuaJit FFI
+- **Functional tests** (`test/functional/`) - Integration tests driven by RPC, testing the full system
+- **Old tests** (`test/old/testdir/`) - Legacy Vim tests
+
+<Note>
+You can learn [Lua concepts in 15 minutes](https://learnxinyminutes.com/docs/lua/). Use any existing test as a template to start writing new tests.
+</Note>
+
+### Test Runner
+
+Tests are run by the `/cmake/RunTests.cmake` script using `busted` (a Lua test-runner). For some failures, `./build/nvim.log` (or `$NVIM_LOG_FILE`) may provide insight.
+
+Depending on the presence of binaries (e.g., `xclip`), some tests will be skipped.
+
+## Running Tests
+
+### Run All Tests
+
+```bash
+make test
+```
+
+### Run Specific Test Types
+
+<CodeGroup>
+
+```bash Unit Tests
+make unittest
+```
+
+```bash Functional Tests
+make functionaltest
+```
+
+```bash Parallel Functional Tests (CI)
+cmake --build build --target functionaltest_parallel -j2
+cmake --build build --target functionaltest_summary
+```
+
+```bash Legacy Tests
+make oldtest
+
+# Or run a single legacy test:
+make oldtest TEST_FILE=test_syntax.vim
+# Or:
+make test/old/testdir/test_syntax.vim
+```
+
+</CodeGroup>
+
+## Filtering Tests
+
+### Filter by File
+
+To run a specific test file:
+
+<CodeGroup>
+
+```bash Unit Test
+TEST_FILE=test/unit/foo.lua make unittest
+
+# Or:
+cmake -E env "TEST_FILE=test/unit/foo.lua" cmake --build build --target unittest
+```
+
+```bash Functional Test
+TEST_FILE=test/functional/foo.lua make functionaltest
+
+# Or:
+cmake -E env "TEST_FILE=test/functional/foo.lua" cmake --build build --target functionaltest
+```
+
+</CodeGroup>
+
+### Filter by Test Name
+
+Filter tests by pattern:
+
+```bash
+# Run only tests matching pattern:
+TEST_FILTER='foo.*api' make functionaltest
+
+# Exclude tests matching pattern:
+TEST_FILTER_OUT='foo.*api' make functionaltest
+```
+
+**Example tests:**
+```lua
+it('foo api', function()
+  -- This will run with TEST_FILTER='foo.*api'
+end)
+
+it('bar api', function()
+  -- This will be skipped
+end)
+```
+
+### Filter by Tag
+
+Tag tests with `#` before a token:
+
+```lua
+it('#foo bar baz', function()
+  -- Test implementation
+end)
+
+it('#foo another test', function()
+  -- Another test
+end)
+```
+
+Run tagged tests:
+
+```bash
+TEST_TAG=foo make functionaltest
+```
+
+<Note>
+- `TEST_FILE` must be a path to an existing file (not a pattern)
+- Both `TEST_TAG` and `TEST_FILTER` filter tests by descriptions in `it()` and `describe()`
+</Note>
+
+### Repeat Tests
+
+To repeat a test multiple times:
+
+```bash
+BUSTED_ARGS="--repeat=100 --no-keep-going" TEST_FILE=test/functional/foo_spec.lua make functionaltest
+```
+
+## Debugging Tests
+
+### Test IDs and Logging
+
+Each test gets a test ID like "T123" that appears in log files. Child processes spawned from a test appear with the parent name followed by "/c":
+
+```
+DBG 2022-06-15T18:37:45.226 T57.58016.0   UI: flush
+DBG 2022-06-15T18:37:45.226 T57.58016.0   inbuf_poll:442: blocking...
+DBG 2022-06-15T18:37:45.227 T57.58016.0/c UI: stop
+INF 2022-06-15T18:37:45.227 T57.58016.0/c os_exit:595: Nvim exit: 0
+```
+
+### Running Tests Under GDB
+
+You can run functional tests under gdbserver:
+
+<Steps>
+
+### Start Test with GDB
+
+```bash
+GDB=1 TEST_FILE=test/functional/api/buffer_spec.lua TEST_FILTER='nvim_buf_set_text works$' make functionaltest
+```
+
+### Attach GDB (in another terminal)
+
+```bash
+gdb -ex 'target remote localhost:7777' build/bin/nvim
+```
+
+</Steps>
+
+<Note>
+- If `$VALGRIND` is also set, it will pass `--vgdb=yes` to valgrind instead of starting gdbserver directly
+- See `nvim_argv` in `test/functional/testnvim.lua` for more details
+</Note>
+
+### Visualizing Screen Output
+
+If you can't figure out what is going on, visualize the screen:
+
+```lua
+-- At the beginning of your test:
+local Screen = require('test.functional.ui.screen')
+local screen = Screen.new()
+screen:attach()
+
+-- Anywhere in your test:
+screen:snapshot_util()
+```
+
+See comments in `test/functional/ui/screen.lua` for more info.
+
+### Hanging Tests
+
+Hanging tests can happen due to unexpected "press-enter" prompts:
+
+- Default screen width is 50 columns
+- Commands printing lines longer than 50 columns trigger prompts
+- Try using shorter paths or `:silent edit`
+
+## Debugging Lua Test Code
+
+Debugging Lua test code requires several tools:
+
+<Steps>
+
+### Install Required Tools
+
+1. [nvim-dap](https://github.com/mfussenegger/nvim-dap)
+2. [local-lua-debugger-vscode](https://github.com/mfussenegger/nvim-dap/wiki/Debug-Adapter-installation#local-lua-debugger-vscode)
+3. [nlua](https://github.com/mfussenegger/nlua)
+4. [one-small-step-for-vimkind](https://github.com/jbyuki/one-small-step-for-vimkind)
+5. Create `nbusted` command (copy of `busted` with `nlua` instead of `lua5.1`)
+
+### Configure nvim-dap
+
+The setup looks like this:
+
+```
+┌─────────────────────────┐
+│ nvim used for debugging │◄────┐
+└─────────────────────────┘     │
+       │                        │
+       ▼                        │
+  ┌─────────────────┐           │
+  │ local-lua-debug │           │
+  └─────────────────┘           │
+          │                     │
+          ▼                     │
+     ┌─────────┐                │
+     │ nbusted │                │
+     └─────────┘                │
+          │                     │
+          ▼                     │
+     ┌───────────┐              │
+     │ test-case │              │
+     └───────────┘              │
+          │                     │
+          ▼                     │
+  ┌────────────────────┐        │
+  │ nvim test-instance │        │
+  └────────────────────┘        │
+    │   ┌─────┐                 │
+    └──►│ osv │─────────────────┘
+        └─────┘
+```
+
+See the [dev_test.txt documentation](https://github.com/neovim/neovim/blob/master/runtime/doc/dev_test.txt) for complete configuration example.
+
+### Add Boilerplate to Test Files
+
+Add to each spec file where you want breakpoints:
+
+```lua
+if os.getenv("LOCAL_LUA_DEBUGGER_VSCODE") == "1" then
+  require("lldebugger").start()
+end
+```
+
+</Steps>
+
+<Warning>
+**Limitations:**
+- Cannot step into code of files baked into the nvim binary (such as `_core/*.lua` and `inspect.lua`)
+</Warning>
+
+## Writing Tests
+
+### Test Layout
+
+Project test directory structure:
+
+- `/test/benchmark` - Benchmarks
+- `/test/functional` - Functional tests
+- `/test/unit` - Unit tests
+- `/test/old/testdir` - Old tests (from Vim)
+- `/test/config` - Config files transformed from `*.in` to `*.lua`
+- `/test/includes` - Include files for luajit `ffi.cdef`
+- `/test/*/preload.lua` - Modules preloaded by busted `--helper` option
+- `/test/**/testutil.lua` - Common utility functions
+- `/test/**/testnvim.lua` - Common utilities for test sessions
+- `/test/*/**/*_spec.lua` - Actual tests (files ending with `_spec.lua`)
+
+### Where Tests Go
+
+<Steps>
+
+### Unit Tests
+
+Unit tests in `/test/unit` should match 1-to-1 with the structure of `src/nvim/`:
+
+- Unit tests for `src/nvim/undo.c` should live in `test/unit/undo_spec.lua`
+- They test functions directly
+
+### Functional Tests
+
+Functional tests in `/test/functional` are organized by concept:
+
+- Higher-level than unit tests (plugins, UI, user input)
+- Try to find an existing group that makes sense before creating a new one
+
+</Steps>
+
+### Writing Guidelines
+
+<Note>
+**Best Practices:**
+- LuaJIT needs to know about type and constant declarations
+- `#define` constants must be rewritten as `const` or `enum`
+- Use `pending()` or `t.skip()` to skip tests
+- Do not silently skip tests with `if-else`
+- If a test depends on external factors, use `pending()` if the factor is missing
+</Note>
+
+### Skipping Tests
+
+Examples of properly skipping tests:
+
+```lua
+-- Skip with actionable reason (shows in pending list):
+pending('Waiting for upstream fix')
+
+-- Skip with non-actionable reason (N/A hides from pending list):
+pending('N/A: missing LuaJIT FFI')
+
+-- Skip entire describe block:
+describe('feature name', function()
+  pending('Reason for skipping', function()
+    it('test case', function()
+      -- Test implementation
+    end)
+  end)
+end)
+```
+
+<Warning>
+Provide an empty function argument if `pending()` is outside `it()` block.
+</Warning>
+
+## Fixing Tests
+
+### Fixing Harness Warnings
+
+```
+Nvim session T123 took 2000 milliseconds to exit
+This indicates a likely problem with the test even if it passed!
+```
+
+This may indicate a leak, because Nvim waits on uv handles before exiting.
+
+### Fixing Lint Failures
+
+`make lint` (and `make lintlua`) runs [LuaLS](https://github.com/LuaLS/lua-language-server/wiki/Annotations) on the test code.
+
+If a LuaLS warning must be ignored, specify the warning code:
+
+```lua
+---@diagnostic disable-next-line: unused-vararg
+```
+
+<Note>
+Ignore the smallest applicable scope (e.g., inside a function, not at the top of the file).
+</Note>
+
+## Test Configuration
+
+Test behavior is affected by environment variables:
+
+### Common Variables
+
+- `BUSTED_ARGS` - Arguments forwarded to `busted`
+- `GDB` - Run nvim under `gdbserver` (accessible on `localhost:7777`)
+- `GDBSERVER_PORT` - Override port used for `GDB`
+- `VALGRIND` - Run nvim under `valgrind` (log files: `valgrind-%p.log`)
+- `VALGRIND_LOG` - Override valgrind log file name
+- `TEST_COLORS` - Enable pretty colors (default: true)
+- `TEST_TIMEOUT` - Maximum time (seconds) before test suite is killed
+- `NVIM_PRG` - Path to Nvim executable (default: `build/bin/nvim`)
+- `NVIM_TEST_INTEG` - Enable integration tests that make real network calls
+
+### Debug Variables
+
+- `LOG_DIR` - Where to seek for valgrind and ASAN log files
+- `NVIM_TEST_PRINT_I` - Print preprocessed headers (unit tests)
+- `NVIM_TEST_PRINT_CDEF` - Print lines passed to `ffi.cdef` (unit tests)
+- `NVIM_TEST_PRINT_SYSCALLS` - Print syscall wrapper calls (unit tests)
+- `NVIM_TEST_TRACE_LEVEL` - Unit test tracing level (0=off, 1=calls, 2=everything)
+- `NVIM_TEST_TRACE_ON_ERROR` - Yield trace on error
+- `NVIM_TEST_MAXTRACE` - Maximum trace lines to keep (default: 1024)
+
+### Core Dump Variables
+
+- `NVIM_TEST_CORE_GLOB_DIRECTORY` - Directory where core files are located
+- `NVIM_TEST_CORE_GLOB_RE` - Regex that must match core files
+- `NVIM_TEST_CORE_EXC_RE` - Regex to exclude directories from search
+- `NVIM_TEST_CORE_DB_CMD` - Command to get backtrace from debugger
+- `NVIM_TEST_CORE_RANDOM_SKIP` - Skip core checks after ~90% of tests
+
+## Example Test
+
+Here's a simple functional test example:
+
+```lua
+local t = require('test.testutil')
+local n = require('test.functional.testnvim')()
+local clear = n.clear
+local eq = t.eq
+local eval = n.eval
+local command = n.command
+
+describe('buffer API', function()
+  before_each(clear)
+
+  it('nvim_buf_set_text works', function()
+    command('new')
+    command('call setline(1, ["foo", "bar", "baz"])')
+    
+    -- Set text in buffer
+    n.api.nvim_buf_set_text(0, 0, 0, 0, 3, {'hello'})
+    
+    -- Verify the change
+    eq({'hello', 'bar', 'baz'}, eval('getline(1, "$")'))
+  end)
+end)
+```
+
+## Resources
+
+- [Test README](https://github.com/neovim/neovim/blob/master/test/README.md)
+- [Developer Testing Docs](https://neovim.io/doc/user/dev_test.html)
+- [Busted Documentation](https://lunarmodules.github.io/busted/)
+- [LuaJIT FFI Tutorial](https://luajit.org/ext_ffi_tutorial.html)

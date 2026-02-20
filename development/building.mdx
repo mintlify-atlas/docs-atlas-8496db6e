@@ -1,0 +1,561 @@
+---
+title: Building Neovim from Source
+description: Complete guide to building Neovim from source on various platforms
+---
+
+# Building Neovim from Source
+
+This guide covers how to build Neovim from source on various platforms, including dependencies, build options, and troubleshooting.
+
+## Quick Start
+
+<Steps>
+
+### Install Build Prerequisites
+
+Install the required build tools for your platform (see [Build Prerequisites](#build-prerequisites) section below).
+
+### Clone the Repository
+
+```bash
+git clone https://github.com/neovim/neovim
+cd neovim
+
+# For stable release:
+git checkout stable
+```
+
+### Build Neovim
+
+```bash
+make CMAKE_BUILD_TYPE=RelWithDebInfo
+
+# On BSD, use gmake instead:
+# gmake CMAKE_BUILD_TYPE=RelWithDebInfo
+```
+
+### Install
+
+```bash
+sudo make install
+
+# Default install location is /usr/local
+```
+
+</Steps>
+
+<Note>
+- Running `make` from the repository's root downloads and builds all dependencies, placing the `nvim` executable in `build/bin`
+- Third-party dependencies are downloaded automatically to `.deps/`
+- After building, run without installing: `VIMRUNTIME=runtime ./build/bin/nvim`
+- Install [Ninja](https://ninja-build.org/) for faster builds (automatically used when available)
+- Install [ccache](https://ccache.dev/) for faster rebuilds (used by default, disable with `CCACHE_DISABLE=true make`)
+</Note>
+
+## Build Types
+
+The build type determines compiler optimizations and debug information:
+
+- **Release**: Full compiler optimizations, no debug information. Best performance. Used by package maintainers.
+- **Debug**: Full debug information, few optimizations. Use for development with debuggers like GDB or LLDB. Default if `CMAKE_BUILD_TYPE` is not specified.
+- **RelWithDebInfo**: Many optimizations with enough debug info for backtraces when crashes occur.
+
+### Building for Release
+
+```bash
+make CMAKE_BUILD_TYPE=Release
+```
+
+<Note>
+Do not add a `-j` flag if `ninja` is installed! The build will be parallel automatically.
+</Note>
+
+### Verify Build Type
+
+```bash
+./build/bin/nvim --version | grep ^Build
+```
+
+### Custom Install Location
+
+```bash
+make CMAKE_INSTALL_PREFIX=$HOME/local/nvim install
+```
+
+## Important Build Notes
+
+### Clean Builds
+
+CMake caches configuration in `build/CMakeCache.txt`. Clean build required when:
+
+- Changing `CMAKE_BUILD_TYPE` or `CMAKE_INSTALL_PREFIX`
+- Rebuilding after a Git commit adds or removes files (including from `runtime`)
+
+```bash
+# Clean everything:
+make distclean
+
+# Or manually:
+rm -rf build .deps
+```
+
+### Building Dependencies with Debug Info
+
+By default (`USE_BUNDLED=1`), Neovim downloads and statically links dependencies. To debug these libraries:
+
+```bash
+make distclean
+make deps
+```
+
+## Build Options
+
+### View All CMake Options
+
+```bash
+cmake -B build -LH
+```
+
+### PUC Lua Instead of LuaJIT
+
+```bash
+make CMAKE_EXTRA_FLAGS="-DPREFER_LUA=ON" DEPS_CMAKE_FLAGS="-DUSE_BUNDLED_LUAJIT=OFF -DUSE_BUNDLED_LUA=ON"
+```
+
+## Platform-Specific Builds
+
+### Ubuntu / Debian
+
+```bash
+sudo apt-get install ninja-build gettext cmake curl build-essential git
+make CMAKE_BUILD_TYPE=RelWithDebInfo
+sudo make install
+
+# Or build DEB package:
+cd build && cpack -G DEB && sudo dpkg -i nvim-linux-x86_64.deb
+```
+
+### Fedora / RHEL
+
+```bash
+sudo dnf -y install ninja-build cmake gcc make gettext curl glibc-gconv-extra git
+make CMAKE_BUILD_TYPE=RelWithDebInfo
+sudo make install
+```
+
+### Arch Linux
+
+```bash
+sudo pacman -S base-devel cmake ninja curl git
+make CMAKE_BUILD_TYPE=RelWithDebInfo
+sudo make install
+```
+
+### macOS
+
+<CodeGroup>
+
+```bash Homebrew
+# Install Xcode Command Line Tools
+xcode-select --install
+
+# Install Homebrew: https://brew.sh
+# Then install dependencies:
+brew install ninja cmake gettext curl git
+
+# Build and install:
+make CMAKE_BUILD_TYPE=RelWithDebInfo
+sudo make install
+```
+
+```bash MacPorts
+# Install Xcode Command Line Tools
+xcode-select --install
+
+# Install MacPorts: https://www.macports.org
+# Then install dependencies:
+sudo port install ninja cmake gettext git
+
+# Build and install:
+make CMAKE_BUILD_TYPE=RelWithDebInfo
+sudo make install
+```
+
+</CodeGroup>
+
+#### Building for Older macOS Versions
+
+From a newer macOS version, to target older versions:
+
+```bash
+make CMAKE_BUILD_TYPE=Release MACOSX_DEPLOYMENT_TARGET=10.13 DEPS_CMAKE_FLAGS="-DCMAKE_CXX_COMPILER=$(xcrun -find c++)"
+```
+
+### FreeBSD
+
+```bash
+sudo pkg install cmake gmake sha wget gettext curl git
+gmake CMAKE_BUILD_TYPE=RelWithDebInfo
+sudo gmake install
+```
+
+### OpenBSD
+
+```bash
+doas pkg_add gmake cmake curl gettext-tools git ninja
+gmake CMAKE_BUILD_TYPE=RelWithDebInfo
+doas gmake install
+```
+
+<Note>
+While `ninja` is optional, the build may fail without it because `cmake` will use `make`, and bundled LuaJIT requires `gmake`.
+</Note>
+
+## Windows Builds
+
+### Windows / MSVC (Recommended)
+
+**MSVC (Visual Studio) is the recommended way to build on Windows.**
+
+<Steps>
+
+### Install Visual Studio
+
+Install [Visual Studio](https://visualstudio.microsoft.com/downloads/) (2017 or later) with the "Desktop development with C++" workload.
+
+### Open Project
+
+Open the Neovim project folder. Visual Studio should detect the cmake files and automatically start building.
+
+### Build and Run
+
+Choose the `nvim.exe (bin\nvim.exe)` target and hit F5.
+
+</Steps>
+
+<Note>
+**Troubleshooting:**
+- If the build fails after switching configurations, right-click `CMakeLists.txt` → "Delete Cache" → "Generate Cache"
+- You can ignore "access violation" errors from `ntdll`
+- If you see "uv.dll not found", try the `nvim.exe (Install)` target, then switch back
+</Note>
+
+### Windows / MSVC PowerShell
+
+To build from the command line:
+
+<Steps>
+
+### Set Up Visual Studio Environment
+
+Use one of these methods:
+- Visual Studio Developer Command Prompt or PowerShell
+- Import `VsDevCmd.bat` in Command Prompt: `VsDevCmd.bat -arch=x64`
+
+### Build Dependencies and Neovim
+
+```powershell
+cmake -S cmake.deps -B .deps -G Ninja -D CMAKE_BUILD_TYPE=Release
+cmake --build .deps --config Release
+cmake -B build -G Ninja -D CMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+```
+
+</Steps>
+
+### Windows / MSYS2 / MinGW
+
+<Steps>
+
+### Install MSYS2 Packages
+
+```bash
+pacman -S \
+    mingw-w64-ucrt-x86_64-gcc \
+    mingw-w64-x86_64-{cmake,make,ninja,diffutils}
+```
+
+### Set Up PATH (from cmd.exe)
+
+```cmd
+set PATH=c:\msys64\ucrt64\bin;c:\msys64\usr\bin;%PATH%
+```
+
+### Build with Ninja
+
+```cmd
+cmake -S cmake.deps -B .deps -G Ninja -D CMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build .deps
+cmake -B build -G Ninja -D CMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build
+```
+
+### Install to Custom Location (Optional)
+
+```cmd
+cmake -B build -G Ninja -D CMAKE_INSTALL_PREFIX=C:\nvim -D CMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build
+cmake --build build --target install
+```
+
+</Steps>
+
+### Windows WSL
+
+Build Ubuntu/Debian Linux binary on [WSL](https://learn.microsoft.com/en-us/windows/wsl/install):
+
+```bash
+# Install build prerequisites
+sudo apt-get install ninja-build gettext cmake build-essential
+
+# Build the Linux binary in WSL
+make CMAKE_BUILD_TYPE=RelWithDebInfo
+
+# Install (with <arch> either x86_64 or arm64)
+cd build && cpack -G DEB && sudo dpkg -i nvim-linux-<arch>.deb
+
+# Verify
+nvim --version && which nvim
+```
+
+<Warning>
+If you encounter linker errors or segfaults, Windows libraries in your PATH may be interfering. Use a clean PATH:
+
+```bash
+PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" make CMAKE_BUILD_TYPE=RelWithDebInfo
+```
+</Warning>
+
+## Advanced Build Options
+
+### Building Without Bundled Dependencies
+
+To use system-provided dependencies:
+
+<Steps>
+
+### Install System Dependencies
+
+Required: `libuv`, `libluv`, `libutf8proc`, `luajit`, `lua-lpeg`, `tree-sitter`, tree-sitter parsers, `unibilium`
+
+### Build with System Libraries
+
+```bash
+cmake -B build -G Ninja -D CMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build
+```
+
+</Steps>
+
+### Building with Specific Bundled Dependencies
+
+```bash
+make DEPS_CMAKE_FLAGS="-DUSE_BUNDLED=OFF -DUSE_BUNDLED_LUV=ON -DUSE_BUNDLED_TS=ON -DUSE_BUNDLED_LIBUV=ON"
+```
+
+### Building Static Binary (Linux)
+
+Requires musl C (e.g., Alpine Linux):
+
+```bash
+make CMAKE_EXTRA_FLAGS="-DSTATIC_BUILD=1"
+```
+
+Or using a container:
+
+```bash
+podman run \
+  --rm \
+  -it \
+  -v "$PWD:/workdir" \
+  -w /workdir \
+  alpine:latest \
+  sh -c 'apk add build-base cmake coreutils curl gettext-tiny-dev git && make CMAKE_EXTRA_FLAGS="-DSTATIC_BUILD=1"'
+```
+
+### Building Without Unibilium
+
+Unibilium is the only LGPLv3 dependency. To build without it:
+
+```bash
+make CMAKE_EXTRA_FLAGS="-DENABLE_UNIBILIUM=0" DEPS_CMAKE_FLAGS="-DUSE_BUNDLED_UNIBILIUM=0"
+```
+
+Verify at runtime: `has('terminfo') == 1`
+
+### Building Offline
+
+On systems without network access:
+
+<Steps>
+
+### Prepare Dependencies (on networked machine)
+
+Either:
+- Fetch https://github.com/neovim/deps/tree/master/src into `.deps/build/src/`
+- Run `make deps`, then clean it up using [these commands](https://github.com/neovim/neovim/blob/master/.github/workflows/build.yml)
+
+### Copy .deps to Isolated Machine
+
+Transfer the prepared `.deps` directory.
+
+### Build on Isolated Machine
+
+```bash
+make deps DEPS_CMAKE_FLAGS=-DUSE_EXISTING_SRC_DIR=ON
+make
+```
+
+</Steps>
+
+## Localization
+
+### Building with Translations
+
+Translations are off by default:
+
+```bash
+make CMAKE_EXTRA_FLAGS="-DENABLE_TRANSLATIONS=ON"
+```
+
+<Note>
+If you see "msgfmt: command not found", install `gettext`.
+</Note>
+
+### Checking Translations
+
+```bash
+cmake --build build --target check-po-de
+cmake --build build --target check-po-pt_BR
+```
+
+### Updating Translations
+
+```bash
+cmake --build build --target update-po-de
+
+# Run src/nvim/po/cleanup.vim after updating
+```
+
+## Build Prerequisites
+
+General requirements:
+
+- Clang or GCC version 4.9+
+- CMake version 3.16+, built with TLS/SSL support
+  - Optionally get latest CMake from https://cmake.org/download/
+
+### Linux Distributions
+
+<CodeGroup>
+
+```bash Ubuntu/Debian
+sudo apt-get install ninja-build gettext cmake curl build-essential git
+```
+
+```bash Fedora/RHEL
+sudo dnf -y install ninja-build cmake gcc make gettext curl glibc-gconv-extra git
+```
+
+```bash openSUSE
+sudo zypper install ninja cmake gcc-c++ gettext-tools curl git
+```
+
+```bash Arch Linux
+sudo pacman -S base-devel cmake ninja curl git
+```
+
+```bash Alpine Linux
+apk add build-base cmake coreutils curl gettext-tiny-dev git
+```
+
+```bash Void Linux
+xbps-install base-devel cmake curl git
+```
+
+</CodeGroup>
+
+### NixOS / Nix
+
+Starting from NixOS 18.03, the Neovim binary resides in `neovim-unwrapped`:
+
+```bash
+cd path/to/neovim/src
+
+# Drop into nix-shell
+nix-shell '<nixpkgs>' -A neovim-unwrapped
+
+# Configure and build
+rm -rf build && cmakeConfigurePhase
+buildPhase
+```
+
+For nightly builds with development tools:
+
+```bash
+# Run nightly
+nix run github:nix-community/neovim-nightly-overlay
+
+# Develop on Neovim
+nix run github:nix-community/neovim-nightly-overlay#neovim-developer
+```
+
+## Building with Zig
+
+### Prerequisites
+
+- zig 0.15.2
+
+### Build Commands
+
+```bash
+# Build
+zig build
+
+# Run
+./zig-out/bin/nvim
+
+# Install with runtime
+zig build install --prefix ~/.local
+
+# Tests
+zig build functionaltest
+zig build functionaltest -- test/functional/autocmd/bufenter_spec.lua
+zig build unittest
+```
+
+### Using System Dependencies
+
+See available system integrations:
+
+```bash
+zig build -h
+
+# Enable specific integration
+zig build -fsys=utf8proc
+
+# Enable all integrations
+zig build --system deps_dir
+```
+
+## Troubleshooting
+
+### Common Issues
+
+- **CMake errors**: Try `make distclean` and rebuild
+- **Missing dependencies**: Check `.deps/` directory and re-run `make deps`
+- **Compiler warnings failing build**: CI uses `-Werror`; fix all warnings
+- **Tests failing**: See [Testing Guide](/development/testing)
+
+### Getting Help
+
+- Check the [FAQ](https://neovim.io/doc/user/faq.html#faq-build)
+- Search [GitHub issues](https://github.com/neovim/neovim/issues)
+- Ask on [Neovim Discourse](https://neovim.discourse.group/)
+
+## Resources
+
+- [BUILD.md](https://github.com/neovim/neovim/blob/master/BUILD.md)
+- [INSTALL.md](https://github.com/neovim/neovim/blob/master/INSTALL.md)
+- [CMake Documentation](https://cmake.org/documentation/)
+- [Ninja Build](https://ninja-build.org/)

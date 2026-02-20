@@ -1,0 +1,542 @@
+---
+title: vim Global Namespace
+description: Complete guide to the vim.* namespace and its submodules
+---
+
+## Overview
+
+The `vim` global namespace is Neovim's Lua "standard library." It's always loaded and provides the primary interface for interacting with the editor. The `vim` namespace complements the editor stdlib (Vimscript functions + Ex commands) and the C API.
+
+```lua
+-- The vim table is always available
+vim.print(vim)  -- Inspect the vim namespace
+
+-- No need to require it
+-- require('vim')  -- Not necessary!
+```
+
+<Note>
+  Functions prefixed with underscore (e.g., `vim._os_proc_children`) are internal/private APIs and must not be used by plugins.
+</Note>
+
+## Core Namespaces
+
+### vim.api - Nvim API Functions
+
+The `vim.api` namespace exposes all Nvim API functions (the C-level API):
+
+```lua
+-- Get current line
+local line = vim.api.nvim_get_current_line()
+
+-- Set buffer lines
+vim.api.nvim_buf_set_lines(0, 0, 1, false, {'Hello', 'World'})
+
+-- Create a new buffer
+local buf = vim.api.nvim_create_buf(false, true)
+
+-- Get all buffers
+local buffers = vim.api.nvim_list_bufs()
+```
+
+<Note>
+  All API functions require explicit arguments - Lua's optional arguments don't apply here. See `:help api` for complete documentation.
+</Note>
+
+### vim.fn - Vimscript Functions
+
+Call any Vimscript function through `vim.fn`. Data types are automatically converted between Lua and Vimscript:
+
+<CodeGroup>
+```lua Basic Usage
+-- Call built-in functions
+print(vim.fn.expand('%:p'))  -- Full path to current file
+print(vim.fn.strftime('%Y-%m-%d'))  -- Current date
+
+local reversed = vim.fn.reverse({'a', 'b', 'c'})
+vim.print(reversed)  -- { 'c', 'b', 'a' }
+```
+
+```lua Autoload Functions
+-- Use bracket notation for functions with '#'
+vim.fn['airline#extensions#load']()
+vim.fn['my#autoload#function']()
+```
+
+```lua Callbacks
+-- Pass Lua functions as callbacks
+vim.fn.jobstart('ls -la', {
+  on_stdout = function(chan_id, data, name)
+    vim.print(data)
+  end
+})
+```
+</CodeGroup>
+
+### vim.cmd - Execute Vimscript Commands
+
+Execute Ex commands from Lua:
+
+<CodeGroup>
+```lua Simple Commands
+-- String form
+vim.cmd('colorscheme habamax')
+vim.cmd('set number')
+vim.cmd('echo "Hello"')
+
+-- Multiline scripts
+vim.cmd([[
+  augroup MyGroup
+    autocmd!
+    autocmd BufEnter * echo 'Entered buffer'
+  augroup END
+]])
+```
+
+```lua Object Form
+-- Call commands programmatically
+vim.cmd.colorscheme('habamax')
+vim.cmd.write({ 'myfile.txt', bang = true })
+vim.cmd.highlight({ 'Error', 'guibg=red' })
+vim.cmd.resize({ '+2', mods = { vertical = true } })
+```
+</CodeGroup>
+
+## Variable Namespaces
+
+Access Vim variables through dedicated namespaces:
+
+<CardGroup cols={2}>
+  <Card title="vim.g" icon="globe">
+    Global variables (`g:`)
+  </Card>
+  <Card title="vim.b" icon="file">
+    Buffer variables (`b:`)
+  </Card>
+  <Card title="vim.w" icon="window">
+    Window variables (`w:`)
+  </Card>
+  <Card title="vim.t" icon="table">
+    Tabpage variables (`t:`)
+  </Card>
+  <Card title="vim.v" icon="v">
+    Vim variables (`v:`)
+  </Card>
+  <Card title="vim.env" icon="terminal">
+    Environment variables
+  </Card>
+</CardGroup>
+
+```lua
+-- Global variables
+vim.g.mapleader = ' '
+vim.g.loaded_netrw = 1
+print(vim.g.mapleader)  -- ' '
+
+-- Buffer-scoped variables
+vim.b.current_syntax = 'lua'
+vim.b[2].some_var = 'value'  -- for buffer 2
+
+-- Window-scoped variables  
+vim.w.quickfix_title = 'Search Results'
+vim.w[1005].number = true  -- for window ID 1005
+
+-- Vim special variables
+print(vim.v.version)  -- Neovim version
+print(vim.v.count)    -- Count in command
+
+-- Environment variables
+vim.env.PATH = vim.env.PATH .. ':/usr/local/bin'
+print(vim.env.HOME)
+```
+
+<Note>
+  When modifying dict/table fields, you must read the whole variable, modify it, then write it back. Direct field assignment doesn't work:
+  ```lua
+  -- Wrong:
+  vim.g.my_dict.field = 'value'  -- Won't work!
+  
+  -- Correct:
+  local dict = vim.g.my_dict
+  dict.field = 'value'
+  vim.g.my_dict = dict
+  ```
+</Note>
+
+## Option Namespaces
+
+### vim.opt / vim.opt_local / vim.opt_global
+
+Convenient interfaces for setting options with Lua tables:
+
+<CodeGroup>
+```lua vim.opt
+-- Behaves like :set
+vim.opt.number = true
+vim.opt.tabstop = 4
+vim.opt.wrap = false
+
+-- List-style options as tables
+vim.opt.wildignore = { '*.o', '*.a', '__pycache__' }
+
+-- Map-style options as tables
+vim.opt.listchars = { space = '_', tab = '>~' }
+
+-- Flag-style options
+vim.opt.formatoptions = { n = true, j = true, t = true }
+```
+
+```lua Methods
+-- Append to options (:set+=)
+vim.opt.wildignore:append({ '*.pyc', 'node_modules' })
+
+-- Prepend to options (:set^=)
+vim.opt.wildignore:prepend('*.o')
+
+-- Remove from options (:set-=)
+vim.opt.whichwrap:remove({ 'b', 's' })
+
+-- Get option value
+local value = vim.opt.tabstop:get()
+print(value)  -- 4
+```
+
+```lua Scopes
+-- vim.opt_local behaves like :setlocal
+vim.opt_local.shiftwidth = 2
+
+-- vim.opt_global behaves like :setglobal  
+vim.opt_global.cmdheight = 2
+```
+</CodeGroup>
+
+### vim.o / vim.go / vim.bo / vim.wo
+
+Direct variable-like access to options (like `:set` and `:echo &option`):
+
+```lua
+-- vim.o: like :set
+vim.o.number = true
+vim.o.tabstop = 4
+print(vim.o.columns)  -- Get option value directly
+
+-- vim.go: like :setglobal (for global-local options)
+vim.go.cmdheight = 2
+
+-- vim.bo: buffer-scoped options
+vim.bo.shiftwidth = 4
+vim.bo[4].expandtab = true  -- for buffer 4
+
+-- vim.wo: window-scoped options
+vim.wo.number = true
+vim.wo[1005].wrap = false  -- for window ID 1005
+vim.wo[0][0].spell = true  -- current buffer in current window
+```
+
+## Major Submodules
+
+### vim.uv - LibUV Event Loop
+
+Access to luv (LibUV bindings) for async I/O, timers, filesystem, and networking:
+
+<CodeGroup>
+```lua Timers
+local timer = vim.uv.new_timer()
+timer:start(1000, 750, vim.schedule_wrap(function()
+  print('Timer fired!')
+  if some_condition then
+    timer:close()
+  end
+end))
+```
+
+```lua File Watching
+local w = vim.uv.new_fs_event()
+local function on_change(err, fname, status)
+  vim.cmd('checktime')
+  w:stop()
+end
+
+w:start('/path/to/file', {}, vim.schedule_wrap(on_change))
+```
+
+```lua TCP Server
+local server = vim.uv.new_tcp()
+server:bind('0.0.0.0', 8080)
+server:listen(128, function(err)
+  local client = vim.uv.new_tcp()
+  server:accept(client)
+  client:read_start(function(err, chunk)
+    if chunk then
+      client:write(chunk)  -- Echo
+    end
+  end)
+end)
+```
+</CodeGroup>
+
+<Note>
+  API functions (except `api-fast`) cannot be called directly in `vim.uv` callbacks. Use `vim.schedule_wrap()` or `vim.schedule()` to defer the call.
+</Note>
+
+### vim.keymap - Key Mappings
+
+```lua
+-- Create mappings
+vim.keymap.set('n', '<leader>f', '<cmd>find<cr>', {
+  desc = 'Find files',
+  silent = true
+})
+
+-- Multiple modes
+vim.keymap.set({'n', 'v'}, '<leader>y', '"+y', {
+  desc = 'Yank to clipboard'
+})
+
+-- Map to Lua function
+vim.keymap.set('n', '<leader>x', function()
+  print('Hello from Lua!')
+end)
+
+-- Buffer-local mapping
+vim.keymap.set('n', 'K', vim.lsp.buf.hover, {
+  buffer = 0,  -- current buffer
+  desc = 'LSP hover'
+})
+
+-- Delete mapping
+vim.keymap.del('n', '<leader>f')
+```
+
+### vim.diagnostic - Diagnostics
+
+```lua
+-- Get diagnostics
+local diagnostics = vim.diagnostic.get(0)  -- current buffer
+
+-- Set diagnostics
+vim.diagnostic.set(namespace, bufnr, diagnostics)
+
+-- Show diagnostics in floating window
+vim.diagnostic.open_float()
+
+-- Jump to next/previous diagnostic
+vim.diagnostic.goto_next()
+vim.diagnostic.goto_prev()
+
+-- Configure display
+vim.diagnostic.config({
+  virtual_text = true,
+  signs = true,
+  underline = true,
+  update_in_insert = false,
+})
+```
+
+### vim.lsp - LSP Client
+
+```lua
+-- Start LSP client
+vim.lsp.start({
+  name = 'my-language-server',
+  cmd = {'language-server', '--stdio'},
+  root_dir = vim.fs.root(0, {'.git'}),
+})
+
+-- Buffer actions
+vim.lsp.buf.hover()
+vim.lsp.buf.definition()
+vim.lsp.buf.references()
+vim.lsp.buf.format()
+vim.lsp.buf.rename()
+
+-- Get active clients
+local clients = vim.lsp.get_clients({ bufnr = 0 })
+```
+
+### vim.treesitter - Tree-sitter
+
+```lua
+-- Start highlighting
+vim.treesitter.start(bufnr, 'lua')
+
+-- Query tree-sitter
+local parser = vim.treesitter.get_parser(0, 'lua')
+local tree = parser:parse()[1]
+local root = tree:root()
+
+-- Inspect position
+vim.treesitter.inspect_tree()
+vim.inspect_pos()  -- cursor position details
+```
+
+### vim.fs - Filesystem Utilities
+
+```lua
+-- Find files
+local files = vim.fs.find({'package.json', 'Cargo.toml'}, {
+  upward = true,
+  path = vim.fn.getcwd(),
+})
+
+-- Find project root
+local root = vim.fs.root(0, {'.git', 'Makefile'})
+
+-- Path utilities
+local basename = vim.fs.basename('/path/to/file.txt')  -- 'file.txt'
+local dirname = vim.fs.dirname('/path/to/file.txt')    -- '/path/to'
+local parts = vim.fs.parts('/path/to/file.txt')
+
+-- Directory iterator
+for name, type in vim.fs.dir('/path') do
+  print(name, type)  -- type is 'file', 'directory', 'link'
+end
+```
+
+### vim.iter - Functional Iterators
+
+```lua
+-- Transform sequences
+vim.iter({1, 2, 3, 4})
+  :map(function(v) return v * 2 end)
+  :filter(function(v) return v > 4 end)
+  :totable()  -- {6, 8}
+
+-- From pairs
+vim.iter(pairs({a = 1, b = 2}))
+  :map(function(k, v) return k, v * 2 end)
+  :totable()  -- {a = 2, b = 4}
+
+-- Aggregate
+local sum = vim.iter({1, 2, 3, 4}):fold(0, function(acc, v)
+  return acc + v
+end)  -- 10
+```
+
+## Utility Functions
+
+<CardGroup cols={2}>
+  <Card title="String Utilities">
+    `vim.split()`, `vim.trim()`, `vim.startswith()`, `vim.endswith()`
+  </Card>
+  <Card title="Table Utilities">
+    `vim.tbl_extend()`, `vim.tbl_deep_extend()`, `vim.tbl_isempty()`, `vim.tbl_keys()`
+  </Card>
+  <Card title="List Utilities">
+    `vim.list_extend()`, `vim.list_contains()`, `vim.list_slice()`
+  </Card>
+  <Card title="Inspection">
+    `vim.inspect()`, `vim.print()`, `vim.pretty_print()`
+  </Card>
+</CardGroup>
+
+```lua
+-- String operations
+local parts = vim.split('a,b,c', ',')
+local trimmed = vim.trim('  hello  ')
+if vim.startswith('hello', 'hel') then
+  print('Starts with hel')
+end
+
+-- Table operations
+local merged = vim.tbl_extend('force', {a = 1}, {b = 2}, {a = 3})
+vim.print(merged)  -- {a = 3, b = 2}
+
+local is_empty = vim.tbl_isempty({})
+local keys = vim.tbl_keys({a = 1, b = 2})  -- {'a', 'b'}
+
+-- List operations
+vim.list_extend({1, 2}, {3, 4})  -- {1, 2, 3, 4}
+local has_it = vim.list_contains({1, 2, 3}, 2)  -- true
+local slice = vim.list_slice({1, 2, 3, 4, 5}, 2, 4)  -- {2, 3, 4}
+
+-- Inspection
+print(vim.inspect({a = 1, b = {c = 2}}))  -- formatted output
+vim.print({nested = {table = {here = true}}})  -- same as inspect
+```
+
+## Scheduling and Async
+
+```lua
+-- Schedule callback on main event loop
+vim.schedule(function()
+  vim.api.nvim_command('echom "Scheduled"')
+end)
+
+-- Defer function execution
+vim.defer_fn(function()
+  print('Executed after 1000ms')
+end, 1000)
+
+-- Wait for condition
+local ok = vim.wait(5000, function()
+  return vim.g.done == true
+end, 200)  -- check every 200ms
+
+if ok then
+  print('Condition met!')
+end
+```
+
+## Special Values
+
+```lua
+-- vim.NIL represents null in RPC/Vimscript
+local value = vim.NIL
+
+-- Empty dict (vs empty list)
+local empty_dict = vim.empty_dict()
+local empty_list = {}
+
+-- Log levels
+vim.log.levels.DEBUG
+vim.log.levels.INFO
+vim.log.levels.WARN
+vim.log.levels.ERROR
+vim.log.levels.TRACE
+vim.log.levels.OFF
+```
+
+## Complete Submodule List
+
+The `vim` namespace includes these lazily-loaded submodules:
+
+- `vim.api` - Nvim API functions
+- `vim.diagnostic` - Diagnostic handling
+- `vim.fs` - Filesystem utilities
+- `vim.glob` - Glob pattern matching
+- `vim.health` - Health check framework
+- `vim.highlight` - Highlight utilities
+- `vim.inspect` - Table inspection
+- `vim.iter` - Functional iterators
+- `vim.keymap` - Keymap management
+- `vim.lsp` - LSP client
+- `vim.snippet` - Snippet expansion
+- `vim.text` - Text manipulation
+- `vim.treesitter` - Tree-sitter integration
+- `vim.ui` - UI utilities
+- `vim.uv` - LibUV bindings (async I/O)
+- `vim.version` - Version comparison
+
+## Getting Help
+
+Every function in the `vim` namespace has comprehensive documentation:
+
+```vim
+:help vim.api
+:help vim.lsp
+:help vim.keymap.set()
+:help vim.split()
+:help lua-stdlib
+```
+
+Inspect the namespace interactively:
+
+```lua
+-- See all top-level vim functions
+vim.print(vim)
+
+-- Explore a submodule
+vim.print(vim.fs)
+vim.print(vim.diagnostic)
+```

@@ -1,0 +1,460 @@
+---
+title: Movement and Navigation
+description: Master cursor movement commands in Neovim for efficient text editing
+---
+
+## Introduction
+
+Efficient navigation is key to productivity in Neovim. These commands move the cursor without switching modes.
+
+<Tip>
+Experienced users prefer `hjkl` because they're always under your fingers. Think of `j` as an arrow pointing downwards!
+</Tip>
+
+## Basic Movement
+
+### Character-wise Movement
+
+<Tabs>
+  <Tab title="Basic Keys">
+    ```vim
+    h or <Left>     " Move left
+    j or <Down>     " Move down
+    k or <Up>       " Move up
+    l or <Right>    " Move right
+    ```
+    
+    Add a count to move multiple times:
+    ```vim
+    5h              " Move 5 characters left
+    10j             " Move 10 lines down
+    ```
+  </Tab>
+  
+  <Tab title="Special Keys">
+    ```vim
+    <Space>         " Move right (same as l)
+    <BS>            " Move left (same as h)
+    CTRL-H          " Move left (same as h)
+    ```
+  </Tab>
+</Tabs>
+
+### Line-wise Movement
+
+<Steps>
+  <Step title="Start of line">
+    ```vim
+    0               " First character (column 0)
+    ^               " First non-blank character
+    <Home>          " Like 0, but with some differences
+    ```
+  </Step>
+  
+  <Step title="End of line">
+    ```vim
+    $               " Last character
+    <End>           " Last character
+    g_              " Last non-blank character
+    ```
+  </Step>
+  
+  <Step title="Middle of line">
+    ```vim
+    |               " Column [count] (default: column 1)
+    5|              " Go to column 5
+    gm              " Middle of screen line
+    gM              " Middle of text line
+    ```
+  </Step>
+</Steps>
+
+## Word Movement
+
+Vim distinguishes between **words** and **WORDS**:
+
+<Tabs>
+  <Tab title="word">
+    A **word** consists of:
+    - Letters, digits, and underscores, OR
+    - A sequence of other non-blank characters
+    
+    Example: `foo-bar` is **3 words**: `foo`, `-`, `bar`
+    
+    ```vim
+    w               " Forward to start of next word
+    b               " Backward to start of previous word
+    e               " Forward to end of word
+    ge              " Backward to end of word
+    ```
+  </Tab>
+  
+  <Tab title="WORD">
+    A **WORD** consists of:
+    - A sequence of non-blank characters
+    
+    Example: `foo-bar` is **1 WORD**
+    
+    ```vim
+    W               " Forward to start of next WORD
+    B               " Backward to start of previous WORD
+    E               " Forward to end of WORD
+    gE              " Backward to end of WORD
+    ```
+  </Tab>
+</Tabs>
+
+<Accordion title="Word Movement Examples">
+  Given the text: `foo-bar_baz "hello world"`
+  
+  **word movements** (`w`):
+  ```
+  foo → - → bar → _ → baz → " → hello → " → world → "
+  ```
+  
+  **WORD movements** (`W`):
+  ```
+  foo-bar_baz → "hello → world"
+  ```
+</Accordion>
+
+<Tip>
+Use word movements for code, WORD movements for prose!
+</Tip>
+
+## Line Navigation
+
+### Vertical Movement
+
+```vim
+k or <Up>       " [count] lines up
+j or <Down>     " [count] lines down
+-               " [count] lines up, first non-blank
++ or <CR>       " [count] lines down, first non-blank
+_               " [count]-1 lines down, first non-blank
+```
+
+### Screen Lines vs File Lines
+
+When `'wrap'` is on, long lines wrap to multiple screen lines:
+
+```vim
+gk              " Up one screen line
+gj              " Down one screen line
+g0              " Start of screen line
+g^              " First non-blank of screen line
+g$              " End of screen line
+```
+
+## Jump to Line
+
+<Tabs>
+  <Tab title="Absolute">
+    ```vim
+    gg              " First line of file
+    G               " Last line of file
+    42G             " Line 42
+    :42             " Line 42
+    42gg            " Line 42
+    ```
+  </Tab>
+  
+  <Tab title="Relative">
+    ```vim
+    10j             " 10 lines down
+    5k              " 5 lines up
+    +10             " 10 lines down, first non-blank
+    -5              " 5 lines up, first non-blank
+    ```
+  </Tab>
+  
+  <Tab title="Percentage">
+    ```vim
+    50%             " Halfway through file
+    25%             " 25% into file
+    75%             " 75% into file
+    ```
+  </Tab>
+</Tabs>
+
+## Search-based Navigation
+
+### Find Character in Line
+
+<Steps>
+  <Step title="Forward search">
+    ```vim
+    f{char}         " Find next {char}
+    F{char}         " Find previous {char}
+    3fx             " Find 3rd 'x' forward
+    ```
+  </Step>
+  
+  <Step title="Till character">
+    ```vim
+    t{char}         " Till before next {char}
+    T{char}         " Till after previous {char}
+    3ty             " Till before 3rd 'y' forward
+    ```
+  </Step>
+  
+  <Step title="Repeat">
+    ```vim
+    ;               " Repeat last f, t, F, or T
+    ,               " Repeat in opposite direction
+    ```
+  </Step>
+</Steps>
+
+```vim
+" Example: Delete until the next comma
+dt,
+
+" Example: Change inside quotes (cursor anywhere in "text")
+ci"
+```
+
+### Pattern Search
+
+```vim
+/{pattern}      " Search forward
+?{pattern}      " Search backward
+n               " Next match (same direction)
+N               " Previous match (opposite direction)
+*               " Search forward for word under cursor
+#               " Search backward for word under cursor
+```
+
+<Note>
+See the [Search & Replace](/user-guide/search-replace) guide for more details.
+</Note>
+
+## Text Object Movement
+
+### Sentences and Paragraphs
+
+```vim
+(               " [count] sentences backward
+)               " [count] sentences forward
+{               " [count] paragraphs backward
+}               " [count] paragraphs forward
+```
+
+<Accordion title="What is a Sentence?">
+  A sentence ends with `.`, `!`, or `?` followed by:
+  - End of line, OR
+  - A space or tab
+  
+  Closing `)`, `]`, `"`, or `'` characters may appear after the punctuation.
+  
+  Example sentences:
+  ```
+  This is a sentence.
+  Is this a question?
+  Yes! It is.
+  "Really?" he asked.
+  ```
+</Accordion>
+
+<Accordion title="What is a Paragraph?">
+  A paragraph begins after:
+  - An empty line, OR
+  - A macro from the `'paragraphs'` option (default: `.IP`, `.LP`, etc.)
+  
+  Note: A blank line with only whitespace is **not** a paragraph boundary.
+</Accordion>
+
+### Sections
+
+```vim
+]]              " [count] sections forward
+[[              " [count] sections backward
+][              " [count] sections forward (alternative)
+[]              " [count] sections backward (alternative)
+```
+
+Useful for navigating:
+- C functions (finds `{` in column 1)
+- Nroff sections
+- Terminal prompts (in `:terminal` buffers)
+
+## Scrolling
+
+### By Lines
+
+```vim
+CTRL-E          " Scroll down one line
+CTRL-Y          " Scroll up one line
+3CTRL-E         " Scroll down 3 lines
+```
+
+### By Pages
+
+```vim
+CTRL-F          " Forward one page
+CTRL-B          " Backward one page
+CTRL-D          " Down half page
+CTRL-U          " Up half page
+```
+
+### Positioning Cursor
+
+<Tabs>
+  <Tab title="Vertical">
+    ```vim
+    H               " Home: top of screen
+    M               " Middle of screen
+    L               " Low: bottom of screen
+    
+    5H              " 5 lines below top
+    3L              " 3 lines above bottom
+    ```
+  </Tab>
+  
+  <Tab title="Horizontal">
+    ```vim
+    zh              " Scroll right
+    zl              " Scroll left
+    zH              " Scroll half screen right
+    zL              " Scroll half screen left
+    ```
+  </Tab>
+  
+  <Tab title="Centering">
+    ```vim
+    zz              " Center cursor line
+    zt              " Cursor line to top
+    zb              " Cursor line to bottom
+    ```
+  </Tab>
+</Tabs>
+
+## Advanced Navigation
+
+### Matching Brackets
+
+```vim
+%               " Jump to matching bracket/brace/paren
+                " Also works with:
+                "   /* */  (C comments)
+                "   #if, #ifdef, #else, #endif
+```
+
+<Tip>
+Install a plugin like `matchit` for more sophisticated matching (HTML tags, if/endif, etc.).
+</Tip>
+
+### Go to Definition
+
+```vim
+gd              " Go to local declaration
+gD              " Go to global declaration
+1gd             " Like gd, but ignore {} blocks
+```
+
+<Note>
+These commands search backward from the cursor for the keyword. They work best for C-like languages.
+</Note>
+
+## Practical Examples
+
+### Navigate Function
+
+```vim
+" Jump to function opening brace
+[[
+
+" Jump to function closing brace
+]]
+
+" Jump between matching braces
+%
+```
+
+### Edit Specific Section
+
+```vim
+" Go to line 100
+:100
+
+" Delete from here to line 150
+d150G
+
+" Go to 75% of file
+75%
+```
+
+### Quick Line Edits
+
+```vim
+" Delete to end of line
+D
+
+" Change to end of line
+C
+
+" Delete line and enter insert mode
+S
+
+" Join lines
+J
+```
+
+### Navigate Code
+
+```vim
+" Find opening parenthesis
+f(
+
+" Go to matching closing paren
+%
+
+" Find next function call
+/\w\+(\<CR>
+
+" Jump between search matches
+n
+N
+```
+
+## Configuration Tips
+
+<Accordion title="Useful Navigation Settings">
+  ```vim
+  " Enable relative line numbers for quick jumps
+  set relativenumber
+  
+  " Keep cursor centered while scrolling
+  set scrolloff=8
+  
+  " Smooth scrolling
+  set smoothscroll
+  
+  " Ignore case in searches
+  set ignorecase
+  set smartcase
+  
+  " Highlight search matches
+  set hlsearch
+  set incsearch
+  
+  " Virtual editing in visual block mode
+  set virtualedit=block
+  ```
+</Accordion>
+
+<Accordion title="Lua Configuration">
+  ```lua
+  -- Enable relative line numbers
+  vim.opt.relativenumber = true
+  
+  -- Keep cursor centered
+  vim.opt.scrolloff = 8
+  
+  -- Search settings
+  vim.opt.ignorecase = true
+  vim.opt.smartcase = true
+  vim.opt.hlsearch = true
+  vim.opt.incsearch = true
+  ```
+</Accordion>

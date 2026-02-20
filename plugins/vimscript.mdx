@@ -1,0 +1,661 @@
+---
+title: Vimscript Plugin Development
+description: Guide to writing and maintaining Vimscript plugins for Neovim
+---
+
+While Lua is the recommended language for new Neovim plugins, Vimscript remains important for maintaining legacy plugins and understanding the existing ecosystem.
+
+<Note>
+**Recommendation**: For new plugins, use Lua instead of Vimscript. Lua provides better performance, cleaner syntax, and full access to Neovim's modern API.
+</Note>
+
+## When to Use Vimscript
+
+Vimscript is appropriate for:
+
+- **Legacy Plugin Maintenance**: Updating existing Vimscript codebases
+- **Vim Compatibility**: Plugins that must support both Vim and Neovim
+- **Simple Configurations**: Quick autocommands and option settings
+- **Learning**: Understanding existing plugins in the ecosystem
+
+## Vimscript Basics
+
+### Variables
+
+```vim
+" Variable scopes
+let g:global_var = 'accessible everywhere'
+let s:script_var = 'local to this script'
+let l:local_var = 'local to function'
+let b:buffer_var = 'local to buffer'
+let w:window_var = 'local to window'
+let t:tab_var = 'local to tab'
+let v:vim_var = 'predefined by Vim'
+
+" Data types
+let number = 42
+let float = 3.14
+let string = 'hello'
+let list = [1, 2, 3]
+let dict = {'key': 'value', 'count': 5}
+```
+
+### Functions
+
+```vim
+" Define a function
+function! myplugin#greet(name) abort
+  echo 'Hello, ' . a:name . '!'
+endfunction
+
+" Function with default argument
+function! myplugin#sum(a, ...) abort
+  let l:result = a:a
+  for l:val in a:000
+    let l:result += l:val
+  endfor
+  return l:result
+endfunction
+
+" Call functions
+call myplugin#greet('World')
+let total = myplugin#sum(1, 2, 3, 4)
+```
+
+<Warning>
+**Important Conventions**:
+- Use `!` after `function` to allow redefinition
+- Use `abort` to stop on errors
+- Prefix arguments with `a:`
+- Prefix local variables with `l:`
+</Warning>
+
+### Control Flow
+
+```vim
+" Conditionals
+if has('nvim')
+  echo 'Running Neovim'
+elseif has('vim')
+  echo 'Running Vim'
+else
+  echo 'Unknown'
+endif
+
+" Loops
+for item in [1, 2, 3]
+  echo item
+endfor
+
+let i = 0
+while i < 5
+  echo i
+  let i += 1
+endwhile
+
+" Ternary operator
+let result = condition ? 'yes' : 'no'
+```
+
+## Plugin Structure
+
+A Vimscript plugin follows this directory structure:
+
+```
+plugin-name/
+├── plugin/
+│   └── plugin-name.vim     # Auto-loaded on startup
+├── autoload/
+│   └── plugin_name.vim     # Lazy-loaded functions
+├── ftplugin/
+│   └── python.vim          # Filetype-specific settings
+├── syntax/
+│   └── mylang.vim          # Syntax highlighting
+├── doc/
+│   └── plugin-name.txt     # Help documentation
+└── README.md
+```
+
+### Plugin File
+
+The `plugin/` directory contains code that runs automatically:
+
+```vim
+" plugin/myplugin.vim
+" Prevent loading twice
+if exists('g:loaded_myplugin')
+  finish
+endif
+let g:loaded_myplugin = 1
+
+" Save user's cpoptions
+let s:save_cpo = &cpoptions
+set cpoptions&vim
+
+" Define default configuration
+if !exists('g:myplugin_enabled')
+  let g:myplugin_enabled = 1
+endif
+
+if !exists('g:myplugin_timeout')
+  let g:myplugin_timeout = 1000
+endif
+
+" Define commands
+command! -nargs=0 MyPluginRun call myplugin#run()
+command! -nargs=1 MyPluginGreet call myplugin#greet(<f-args>)
+
+" Define mappings
+nnoremap <silent> <Plug>(MyPluginRun) :call myplugin#run()<CR>
+
+if !hasmapto('<Plug>(MyPluginRun)')
+  nmap <leader>mr <Plug>(MyPluginRun)
+endif
+
+" Restore cpoptions
+let &cpoptions = s:save_cpo
+unlet s:save_cpo
+```
+
+### Autoload Functions
+
+The `autoload/` directory contains lazy-loaded functions:
+
+```vim
+" autoload/myplugin.vim
+let s:state = {
+  \ 'initialized': 0,
+  \ 'count': 0,
+  \ }
+
+" Public function
+function! myplugin#run() abort
+  if !s:state.initialized
+    call s:initialize()
+  endif
+  
+  let s:state.count += 1
+  echo 'Run count: ' . s:state.count
+endfunction
+
+" Private function (script-local)
+function! s:initialize() abort
+  let s:state.initialized = 1
+  echo 'MyPlugin initialized'
+endfunction
+
+function! myplugin#greet(name) abort
+  echo 'Hello, ' . a:name . '!'
+endfunction
+```
+
+## Working with Buffers
+
+### Buffer Operations
+
+```vim
+" Get current buffer number
+let bufnr = bufnr('%')
+
+" Create new buffer
+enew
+let new_bufnr = bufnr('%')
+
+" Get buffer lines
+let lines = getbufline(bufnr, 1, '$')
+
+" Set buffer lines
+call setbufline(bufnr, 1, 'New first line')
+
+" Append to buffer
+call appendbufline(bufnr, '$', 'Appended line')
+
+" Delete lines
+call deletebufline(bufnr, 1, 5)
+
+" Buffer properties
+let name = bufname(bufnr)
+let is_loaded = bufloaded(bufnr)
+let is_listed = buflisted(bufnr)
+```
+
+### Buffer Variables
+
+```vim
+" Set buffer variable
+let b:myplugin_enabled = 1
+
+" Check if variable exists
+if exists('b:myplugin_enabled')
+  echo 'Plugin enabled for this buffer'
+endif
+
+" Use getbufvar for other buffers
+let value = getbufvar(bufnr, 'myplugin_enabled')
+
+" Set buffer variable for other buffer
+call setbufvar(bufnr, 'myplugin_enabled', 1)
+```
+
+### Buffer Local Settings
+
+```vim
+" Set buffer-local options
+setlocal number
+setlocal tabstop=4
+setlocal shiftwidth=4
+
+" Buffer-local mappings
+nnoremap <buffer> <leader>r :call myplugin#run()<CR>
+
+" Buffer-local commands
+command! -buffer MyCommand call myplugin#buffer_action()
+```
+
+## Autocommands
+
+### Creating Autocommands
+
+```vim
+" Create augroup
+augroup myplugin
+  autocmd!
+  
+  " File save
+  autocmd BufWritePre *.vim call myplugin#format()
+  
+  " Filetype detection
+  autocmd FileType python setlocal tabstop=4
+  
+  " Multiple events
+  autocmd BufEnter,BufWinEnter * call myplugin#on_enter()
+  
+  " Pattern matching
+  autocmd BufNewFile,BufRead *.mylang set filetype=mylang
+augroup END
+```
+
+### Autocommand Patterns
+
+```vim
+" Specific file
+autocmd BufRead /etc/hosts echo 'Editing hosts file'
+
+" Wildcard patterns
+autocmd BufRead *.{js,ts} call myplugin#setup_javascript()
+
+" Comma-separated patterns
+autocmd FileType javascript,typescript setlocal expandtab
+
+" Exclude pattern
+autocmd BufRead * if &filetype != 'help' | call myplugin#setup() | endif
+```
+
+## Commands
+
+### Defining Commands
+
+```vim
+" Simple command
+command! MyCommand echo 'Hello!'
+
+" Command with arguments
+command! -nargs=1 Greet echo 'Hello, ' . <args> . '!'
+command! -nargs=* Multi echo 'Args: ' . join([<f-args>], ', ')
+command! -nargs=? Optional echo 'Arg: ' . (empty(<q-args>) ? 'none' : <q-args>)
+command! -nargs=+ Required echo 'Args: ' . <q-args>
+
+" Command with range
+command! -range CountLines echo <line2> - <line1> + 1 . ' lines'
+command! -range=% ProcessAll call myplugin#process(<line1>, <line2>)
+
+" Command with completion
+command! -nargs=1 -complete=file EditFile edit <args>
+command! -nargs=1 -complete=buffer SwitchBuffer buffer <args>
+command! -nargs=1 -complete=custom,myplugin#complete_items 
+  \ SelectItem echo <args>
+
+function! myplugin#complete_items(ArgLead, CmdLine, CursorPos) abort
+  return join(['item1', 'item2', 'item3'], "\n")
+endfunction
+```
+
+### Command Attributes
+
+```vim
+" -bang: allow ! suffix
+command! -bang MyCommand call myplugin#run(<bang>0)
+
+" -bar: allow | to chain commands
+command! -bar MyCommand call myplugin#run()
+
+" -buffer: buffer-local command
+command! -buffer BufCommand echo 'Buffer: ' . bufnr('%')
+
+" -count: accept count prefix
+command! -count=1 Repeat call myplugin#repeat(<count>)
+```
+
+## Keymaps
+
+### Defining Mappings
+
+```vim
+" Normal mode mapping
+nnoremap <leader>r :call myplugin#run()<CR>
+
+" Visual mode mapping
+vnoremap <leader>c :call myplugin#comment()<CR>
+
+" Insert mode mapping
+inoremap <C-Space> <C-x><C-o>
+
+" Multiple modes
+map <F5> :call myplugin#toggle()<CR>
+
+" Silent mapping (no output)
+nnoremap <silent> <leader>r :call myplugin#run()<CR>
+
+" Expression mapping
+inoremap <expr> <Tab> pumvisible() ? "\<C-n>" : "\<Tab>"
+```
+
+### Plug Mappings
+
+```vim
+" Define <Plug> mapping (in plugin/)
+nnoremap <silent> <Plug>(MyPluginRun) :call myplugin#run()<CR>
+nnoremap <silent> <Plug>(MyPluginToggle) :call myplugin#toggle()<CR>
+
+" Provide default mapping
+if !hasmapto('<Plug>(MyPluginRun)')
+  nmap <leader>mr <Plug>(MyPluginRun)
+endif
+
+" Users can customize:
+" nmap <leader>r <Plug>(MyPluginRun)
+```
+
+## Filetype Plugins
+
+### Creating Filetype Plugins
+
+```vim
+" ftplugin/python.vim
+if exists('b:did_myplugin_ftplugin')
+  finish
+endif
+let b:did_myplugin_ftplugin = 1
+
+" Set buffer-local options
+setlocal tabstop=4
+setlocal shiftwidth=4
+setlocal expandtab
+
+" Buffer-local mappings
+nnoremap <buffer> <leader>r :call myplugin#run_python()<CR>
+
+" Buffer-local commands
+command! -buffer PythonFormat call myplugin#format_python()
+
+" Cleanup on buffer unload
+let b:undo_ftplugin = 'setlocal tabstop< shiftwidth< expandtab<'
+  \ . '| nunmap <buffer> <leader>r'
+  \ . '| delcommand PythonFormat'
+```
+
+## Calling Lua from Vimscript
+
+You can call Lua functions from Vimscript:
+
+```vim
+" Execute Lua code
+lua print('Hello from Lua')
+
+" Execute Lua with heredoc
+lua << EOF
+local function greet(name)
+  print('Hello, ' .. name)
+end
+greet('World')
+EOF
+
+" Call Lua function via v:lua
+call v:lua.require('myplugin').setup()
+
+" Use in mapping
+nnoremap <leader>r :lua require('myplugin').run()<CR>
+
+" Pass Vimscript data to Lua
+let data = {'key': 'value'}
+call v:lua.require('myplugin').process(data)
+
+" Get Lua return value
+let result = luaeval('require("myplugin").get_data()')
+```
+
+## Interoperability with Lua
+
+### Hybrid Approach
+
+Combine Vimscript and Lua:
+
+```vim
+" plugin/myplugin.vim
+if exists('g:loaded_myplugin')
+  finish
+endif
+let g:loaded_myplugin = 1
+
+" Define commands that call Lua
+command! -nargs=0 MyPluginSetup lua require('myplugin').setup()
+command! -nargs=0 MyPluginRun lua require('myplugin').run()
+
+" Pass configuration to Lua
+if !exists('g:myplugin_config')
+  let g:myplugin_config = {}
+endif
+
+lua << EOF
+local config = vim.g.myplugin_config or {}
+require('myplugin').setup(config)
+EOF
+```
+
+```lua
+-- lua/myplugin/init.lua
+local M = {}
+
+M.setup = function(opts)
+  -- Lua implementation
+  vim.notify('MyPlugin initialized', vim.log.levels.INFO)
+end
+
+M.run = function()
+  -- Lua implementation
+  print('Running MyPlugin')
+end
+
+return M
+```
+
+## Best Practices
+
+<Steps>
+<Step title="Guard Against Multiple Loading">
+```vim
+if exists('g:loaded_myplugin')
+  finish
+endif
+let g:loaded_myplugin = 1
+```
+</Step>
+
+<Step title="Use Script-Local Functions">
+```vim
+" Private function
+function! s:helper() abort
+  " implementation
+endfunction
+
+" Public function
+function! myplugin#public() abort
+  call s:helper()
+endfunction
+```
+</Step>
+
+<Step title="Preserve User Settings">
+```vim
+let s:save_cpo = &cpoptions
+set cpoptions&vim
+
+" ... plugin code ...
+
+let &cpoptions = s:save_cpo
+unlet s:save_cpo
+```
+</Step>
+
+<Step title="Use Autoload for Large Plugins">
+Only code in `plugin/` loads automatically. Move implementation to `autoload/` for lazy loading.
+</Step>
+
+<Step title="Provide Configuration Options">
+```vim
+if !exists('g:myplugin_enabled')
+  let g:myplugin_enabled = 1
+endif
+
+if g:myplugin_enabled
+  " Enable plugin
+endif
+```
+</Step>
+</Steps>
+
+## Debugging
+
+### Debug Techniques
+
+```vim
+" Print debug messages
+echo 'Debug: ' . variable
+echom 'Saved to message history'
+
+" View messages
+:messages
+
+" Check if function exists
+if exists('*myplugin#run')
+  call myplugin#run()
+endif
+
+" List defined functions
+:function
+:function myplugin#
+
+" Show function definition
+:function myplugin#run
+
+" Verbose output
+:set verbose=9
+:source plugin/myplugin.vim
+:set verbose=0
+
+" Profile script execution
+:profile start profile.log
+:profile func *
+:profile file *
+" ... run operations ...
+:profile pause
+:noautocmd qall!
+```
+
+## Migration to Lua
+
+When migrating a Vimscript plugin to Lua:
+
+<Steps>
+<Step title="Start with Entry Point">
+Keep `plugin/myplugin.vim` but have it call Lua:
+```vim
+lua require('myplugin').setup()
+```
+</Step>
+
+<Step title="Migrate Core Logic">
+Move business logic to Lua modules incrementally.
+</Step>
+
+<Step title="Maintain Compatibility">
+Keep Vimscript commands and mappings as interfaces to Lua:
+```vim
+command! MyCommand lua require('myplugin').command()
+```
+</Step>
+
+<Step title="Update Documentation">
+Document the new Lua API while maintaining backward compatibility.
+</Step>
+</Steps>
+
+## Common Patterns
+
+### Singleton Pattern
+
+```vim
+let s:instance = {}
+
+function! myplugin#get_instance() abort
+  if empty(s:instance)
+    let s:instance = s:create_instance()
+  endif
+  return s:instance
+endfunction
+
+function! s:create_instance() abort
+  return {
+    \ 'count': 0,
+    \ 'run': function('s:run'),
+    \ }
+endfunction
+
+function! s:run() dict abort
+  let self.count += 1
+  echo 'Run count: ' . self.count
+endfunction
+```
+
+### Option Handling
+
+```vim
+function! myplugin#setup(options) abort
+  let l:defaults = {
+    \ 'enabled': 1,
+    \ 'timeout': 1000,
+    \ 'pattern': '*.lua',
+    \ }
+  
+  let l:config = extend(copy(l:defaults), a:options)
+  let s:config = l:config
+endfunction
+```
+
+## Resources
+
+- **Vimscript Guide**: `:help usr_41.txt`
+- **Plugin Writing**: `:help write-plugin`
+- **Autoload**: `:help autoload`
+- **Script Writing**: `:help vim-script-intro`
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Lua Guide" icon="code" href="/plugins/lua-guide">
+    Learn modern Lua plugin development
+  </Card>
+  <Card title="Plugin Architecture" icon="diagram-project" href="/plugins/plugin-architecture">
+    Design patterns and best practices
+  </Card>
+</CardGroup>

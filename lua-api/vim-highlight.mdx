@@ -1,0 +1,318 @@
+---
+title: vim.highlight (vim.hl)
+description: Functions for applying and managing highlight ranges
+---
+
+The `vim.highlight` (aliased as `vim.hl`) module provides functions for applying highlights to ranges of text and managing highlight priorities.
+
+## Highlight Priorities
+
+The `vim.hl.priorities` table defines default priority values for different highlight types:
+
+```lua
+vim.hl.priorities = {
+    syntax = 50,           -- Standard syntax highlighting
+    treesitter = 100,      -- Tree-sitter highlighting
+    semantic_tokens = 125, -- LSP semantic tokens
+    diagnostics = 150,     -- Diagnostic highlights
+    user = 200,            -- User-triggered highlights
+}
+```
+
+Higher priority highlights are displayed over lower priority ones when they overlap.
+
+## Functions
+
+### vim.hl.range()
+
+Apply a highlight group to a range of text.
+
+<ParamField path="bufnr" type="integer" required>
+  Buffer number to apply highlighting to
+</ParamField>
+
+<ParamField path="ns" type="integer" required>
+  Namespace to add highlight to
+</ParamField>
+
+<ParamField path="higroup" type="string" required>
+  Highlight group to use for highlighting
+</ParamField>
+
+<ParamField path="start" type="table|string" required>
+  Start of region as a `(line, column)` tuple (0-indexed) or string accepted by `getpos()`
+</ParamField>
+
+<ParamField path="finish" type="table|string" required>
+  End of region as a `(line, column)` tuple (0-indexed) or string accepted by `getpos()`
+</ParamField>
+
+<ParamField path="opts" type="table">
+  Configuration options
+  
+  <ParamField path="regtype" type="string" default="'v'">
+    Type of range. See `getregtype()`:
+    - `'v'`: Charwise
+    - `'V'`: Linewise
+    - `'<C-v>'`: Blockwise
+  </ParamField>
+  
+  <ParamField path="inclusive" type="boolean" default="false">
+    Whether the range is end-inclusive
+  </ParamField>
+  
+  <ParamField path="priority" type="integer" default="vim.hl.priorities.user">
+    Highlight priority
+  </ParamField>
+  
+  <ParamField path="timeout" type="integer" default="-1">
+    Time in milliseconds before highlight is cleared. Use `-1` for no timeout
+  </ParamField>
+</ParamField>
+
+<ResponseField name="return" type="timer?, function?">
+  Returns:
+  - `timer`: A timer object managing the highlight timeout (if timeout is specified)
+  - `clear_fn`: A function to manually clear the highlight (if timeout is specified)
+</ResponseField>
+
+<CodeGroup>
+```lua Example: Highlight Current Line
+local bufnr = vim.api.nvim_get_current_buf()
+local ns = vim.api.nvim_create_namespace('my_highlight')
+
+-- Highlight current line with Visual highlight
+local line = vim.api.nvim_win_get_cursor(0)[1] - 1
+vim.hl.range(bufnr, ns, 'Visual', {line, 0}, {line, -1}, {
+    regtype = 'V',
+    priority = vim.hl.priorities.user,
+})
+```
+
+```lua Example: Temporary Highlight
+local bufnr = vim.api.nvim_get_current_buf()
+local ns = vim.api.nvim_create_namespace('temp_hl')
+
+-- Highlight for 500ms
+local timer, clear = vim.hl.range(
+    bufnr, 
+    ns, 
+    'Search', 
+    {10, 0}, 
+    {10, 20},
+    { timeout = 500 }
+)
+
+-- Can manually clear before timeout
+if some_condition then
+    clear()
+end
+```
+
+```lua Example: Block Visual Highlight
+local bufnr = vim.api.nvim_get_current_buf()
+local ns = vim.api.nvim_create_namespace('block_hl')
+
+-- Blockwise highlight
+vim.hl.range(bufnr, ns, 'DiffAdd', {5, 10}, {8, 20}, {
+    regtype = '\22',  -- Ctrl-V (blockwise)
+    inclusive = true,
+    priority = 150,
+})
+```
+</CodeGroup>
+
+---
+
+### vim.hl.on_yank()
+
+Highlight the yanked text during a `TextYankPost` event.
+
+Add this to your `init.lua` to enable yank highlighting:
+
+```lua
+autocmd TextYankPost * silent! lua vim.hl.on_yank {higroup='Visual', timeout=300}
+```
+
+<ParamField path="opts" type="table">
+  Configuration options
+  
+  <ParamField path="higroup" type="string" default="'IncSearch'">
+    Highlight group for yanked region
+  </ParamField>
+  
+  <ParamField path="timeout" type="integer" default="150">
+    Time in milliseconds before highlight is cleared
+  </ParamField>
+  
+  <ParamField path="on_macro" type="boolean" default="false">
+    Highlight when executing a macro
+  </ParamField>
+  
+  <ParamField path="on_visual" type="boolean" default="true">
+    Highlight when yanking visual selection
+  </ParamField>
+  
+  <ParamField path="event" type="table">
+    Event structure (defaults to `vim.v.event`)
+  </ParamField>
+  
+  <ParamField path="priority" type="integer" default="vim.hl.priorities.user">
+    Highlight priority
+  </ParamField>
+</ParamField>
+
+<CodeGroup>
+```lua Example: Basic Yank Highlight
+-- Add to init.lua
+vim.api.nvim_create_autocmd('TextYankPost', {
+    callback = function()
+        vim.hl.on_yank()
+    end,
+})
+```
+
+```lua Example: Custom Yank Highlight
+vim.api.nvim_create_autocmd('TextYankPost', {
+    callback = function()
+        vim.hl.on_yank({
+            higroup = 'Visual',
+            timeout = 300,
+            on_macro = false,
+        })
+    end,
+    desc = 'Highlight yanked text',
+})
+```
+
+```lua Example: Different Highlights for Different Operations
+vim.api.nvim_create_autocmd('TextYankPost', {
+    callback = function()
+        local event = vim.v.event
+        local higroup = 'IncSearch'
+        
+        if event.operator == 'y' then
+            higroup = 'Visual'
+        elseif event.operator == 'd' then
+            higroup = 'DiffDelete'
+        end
+        
+        vim.hl.on_yank({ higroup = higroup, timeout = 200 })
+    end,
+})
+```
+</CodeGroup>
+
+## Common Use Cases
+
+### Search Result Preview
+
+Highlight matches before performing a substitution:
+
+```lua
+local function preview_substitute(pattern)
+    local bufnr = vim.api.nvim_get_current_buf()
+    local ns = vim.api.nvim_create_namespace('subst_preview')
+    local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+    
+    -- Clear previous highlights
+    vim.api.nvim_buf_clear_namespace(bufnr, ns, 0, -1)
+    
+    -- Highlight all matches
+    for lnum, line in ipairs(lines) do
+        local start_col = 1
+        while true do
+            local s, e = string.find(line, pattern, start_col)
+            if not s then break end
+            
+            vim.hl.range(bufnr, ns, 'Search', 
+                {lnum - 1, s - 1}, 
+                {lnum - 1, e},
+                { priority = vim.hl.priorities.user }
+            )
+            start_col = e + 1
+        end
+    end
+end
+```
+
+### LSP Reference Highlighting
+
+Highlight all references to a symbol:
+
+```lua
+local function highlight_references()
+    local params = vim.lsp.util.make_position_params()
+    vim.lsp.buf_request(0, 'textDocument/references', params, function(_, result)
+        if not result then return end
+        
+        local bufnr = vim.api.nvim_get_current_buf()
+        local ns = vim.api.nvim_create_namespace('lsp_references')
+        
+        vim.api.nvim_buf_clear_namespace(bufnr, ns, 0, -1)
+        
+        for _, ref in ipairs(result) do
+            local range = ref.range
+            vim.hl.range(
+                bufnr,
+                ns,
+                'LspReferenceText',
+                {range.start.line, range.start.character},
+                {range['end'].line, range['end'].character},
+                {
+                    priority = vim.hl.priorities.semantic_tokens,
+                    timeout = 3000,
+                }
+            )
+        end
+    end)
+end
+
+vim.keymap.set('n', 'gr', highlight_references)
+```
+
+### Flash on Save
+
+Briefly highlight the entire buffer when saving:
+
+```lua
+vim.api.nvim_create_autocmd('BufWritePost', {
+    callback = function()
+        local bufnr = vim.api.nvim_buf_get_number(0)
+        local ns = vim.api.nvim_create_namespace('flash_on_save')
+        local line_count = vim.api.nvim_buf_line_count(bufnr)
+        
+        vim.hl.range(
+            bufnr,
+            ns,
+            'DiffAdd',
+            {0, 0},
+            {line_count - 1, -1},
+            {
+                regtype = 'V',
+                timeout = 100,
+                priority = vim.hl.priorities.user,
+            }
+        )
+    end,
+})
+```
+
+## Priority System
+
+When multiple highlights overlap, priority determines which is displayed:
+
+```lua
+local bufnr = vim.api.nvim_get_current_buf()
+local ns = vim.api.nvim_create_namespace('priority_demo')
+
+-- Lower priority (will be overridden)
+vim.hl.range(bufnr, ns, 'Comment', {0, 0}, {0, 10}, {
+    priority = vim.hl.priorities.syntax  -- 50
+})
+
+-- Higher priority (will be visible)
+vim.hl.range(bufnr, ns, 'Error', {0, 5}, {0, 15}, {
+    priority = vim.hl.priorities.user  -- 200
+})
+```

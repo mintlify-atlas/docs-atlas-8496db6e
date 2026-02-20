@@ -1,0 +1,366 @@
+---
+title: Language Injections
+description: Parse multiple languages in a single buffer with Tree-sitter injections
+---
+
+Language injections allow Tree-sitter to parse embedded languages within a source file. This enables proper syntax highlighting and analysis for multi-language documents.
+
+## Common Use Cases
+
+- **HTML** with JavaScript in `<script>` tags and CSS in `<style>` tags
+- **Markdown** with code blocks in various languages
+- **Lua** with Vimscript in `vim.cmd()` calls
+- **JavaScript** with regex literals
+- **PHP** with embedded HTML
+- **ERB/EJS** templates with mixed Ruby/JavaScript and HTML
+
+## How Injections Work
+
+Injections create a tree of parsers:
+- **Root parser**: The main file language (e.g., Lua)
+- **Child parsers**: Injected languages (e.g., Vimscript, Query)
+- Each injection is parsed with its own language's parser
+
+```
+LanguageTree (Lua)
+├── Injection: Vimscript (in vim.cmd calls)
+├── Injection: Query (in treesitter.query.parse calls)
+└── Injection: C (in ffi.cdef calls)
+```
+
+## Writing Injection Queries
+
+Injection queries are stored in `queries/{lang}/injections.scm`.
+
+### Basic Injection Pattern
+
+```query
+; Capture the content to inject
+((node_type
+  (child_node) @injection.content)
+  (#set! injection.language "target_lang"))
+```
+
+### Three Key Captures
+
+<CodeGroup>
+```query @injection.content
+; Marks the node(s) whose text should be parsed
+(script_element
+  (raw_text) @injection.content)
+```
+
+```query @injection.language
+; Gets language name from node text
+(fenced_code_block
+  (info_string) @injection.language
+  (code_fence_content) @injection.content)
+```
+
+```query @injection.filename
+; Determines language from filename
+(include_statement
+  (string) @injection.filename
+  (content) @injection.content)
+```
+</CodeGroup>
+
+## Real-World Examples
+
+### Lua: Vimscript in vim.cmd()
+
+From `queries/lua/injections.scm`:
+
+```query
+((function_call
+  name: (_) @_vimcmd_identifier
+  arguments: (arguments
+    (string
+      content: _ @injection.content)))
+  (#set! injection.language "vim")
+  (#any-of? @_vimcmd_identifier 
+    "vim.cmd" 
+    "vim.api.nvim_command" 
+    "vim.api.nvim_exec2"))
+```
+
+### Lua: Tree-sitter Queries
+
+```query
+((function_call
+  name: (_) @_func
+  arguments: (arguments
+    .
+    (_)  ; Skip first argument (language name)
+    .
+    (string
+      content: _ @injection.content)))
+  (#set! injection.language "query")
+  (#any-of? @_func 
+    "vim.treesitter.query.set" 
+    "vim.treesitter.query.parse"))
+```
+
+### Lua: C Code in FFI
+
+```query
+((function_call
+  name: [  
+    (identifier) @_cdef_identifier
+    (_
+      _
+      (identifier) @_cdef_identifier)
+  ]
+  arguments: (arguments
+    (string
+      content: _ @injection.content)))
+  (#set! injection.language "c")
+  (#eq? @_cdef_identifier "cdef"))
+```
+
+### Markdown: Code Blocks
+
+```query
+(fenced_code_block
+  (info_string) @injection.language
+  (code_fence_content) @injection.content)
+```
+
+## Injection Properties
+
+Control injection behavior with metadata:
+
+### Hard-coded Language
+
+```query
+; Set language directly instead of extracting from node
+((script_element
+  (raw_text) @injection.content)
+  (#set! injection.language "javascript"))
+```
+
+### Combined Injections
+
+```query
+; Parse all matches as one document
+((comment) @injection.content
+  (#set! injection.language "markdown")
+  (#set! injection.combined))
+```
+
+Without `injection.combined`, each comment is parsed separately.
+
+### Include Children
+
+```query
+; Include child nodes in injection range
+((template_string) @injection.content
+  (#set! injection.language "html")
+  (#set! injection.include-children))
+```
+
+By default, child node text is excluded from injection.
+
+### Self/Parent Language
+
+```query
+; Inject the same language
+((string) @injection.content
+  (#set! injection.self))
+
+; Inject parent's language
+((string) @injection.content
+  (#set! injection.parent))
+```
+
+## Complete Example: HTML with CSS and JS
+
+```query
+;; HTML injections.scm
+
+; JavaScript in <script> tags
+((script_element
+  (raw_text) @injection.content)
+  (#set! injection.language "javascript"))
+
+; CSS in <style> tags  
+((style_element
+  (raw_text) @injection.content)
+  (#set! injection.language "css"))
+
+; Inline event handlers (onclick, etc.)
+((attribute
+  (attribute_name) @_name
+  (quoted_attribute_value
+    (attribute_value) @injection.content))
+  (#lua-match? @_name "^on")
+  (#set! injection.language "javascript"))
+```
+
+## Working with Injections
+
+### Access Child Trees
+
+```lua
+local parser = vim.treesitter.get_parser(0, 'lua')
+
+-- Get all injected language trees
+for lang, child_tree in pairs(parser:children()) do
+  print('Injected language:', lang)
+end
+```
+
+### Iterate All Trees
+
+```lua
+parser:for_each_tree(function(tree, ltree)
+  print('Language:', ltree:lang())
+  print('Range:', tree:root():range())
+end)
+```
+
+### Get Language at Position
+
+```lua
+local row, col = 10, 5
+local range = { row, col, row, col }
+
+local lang_tree = parser:language_for_range(range)
+print('Language at cursor:', lang_tree:lang())
+```
+
+### Disable Injections
+
+Create an empty injection query to disable:
+
+```bash
+# Disable injections for C
+mkdir -p ~/.config/nvim/queries/c/
+touch ~/.config/nvim/queries/c/injections.scm
+```
+
+## Adjusting Injection Ranges
+
+Use `#offset!` directive to trim injection ranges:
+
+```query
+; Exclude quote characters from string injection
+((string
+  (string_content) @injection.content)
+  (#set! injection.language "sql")
+  (#offset! @injection.content 0 1 0 -1))
+```
+
+Parameters: `start_row_offset start_col_offset end_row_offset end_col_offset`
+
+## Performance Considerations
+
+<Note>
+Injection queries run over the entire buffer, which can be slow for large files.
+</Note>
+
+### Optimization Tips
+
+1. **Use specific patterns** to avoid matching too many nodes
+2. **Disable injections** for languages that don't need them
+3. **Use `injection.combined`** to reduce parser overhead
+4. **Limit query complexity** with predicates
+
+```query
+; BAD: Matches all strings
+((string) @injection.content
+  (#set! injection.language "sql"))
+
+; GOOD: Only matches specific strings  
+((function_call
+  name: (identifier) @_func
+  arguments: (arguments
+    (string) @injection.content))
+  (#eq? @_func "execute_sql")
+  (#set! injection.language "sql"))
+```
+
+## Debugging Injections
+
+<Steps>
+  <Step title="Inspect the tree">
+    ```vim
+    :InspectTree
+    ```
+    Shows all languages and their ranges.
+  </Step>
+  
+  <Step title="Check injected languages">
+    ```lua
+    local parser = vim.treesitter.get_parser()
+    for lang, _ in pairs(parser:children()) do
+      print('Injected:', lang)
+    end
+    ```
+  </Step>
+  
+  <Step title="Verify injection query">
+    ```vim
+    :EditQuery injections
+    ```
+    Test injection patterns interactively.
+  </Step>
+  
+  <Step title="Check query files">
+    ```lua
+    local files = vim.treesitter.query.get_files('lua', 'injections')
+    print(vim.inspect(files))
+    ```
+  </Step>
+</Steps>
+
+## Advanced Patterns
+
+### Scoped Injections with Quantifiers
+
+```query
+; Inject multiple regions as one tree
+((comment)+ @injection.content
+  (#match? @injection.content "^```")
+  (#set! injection.language "markdown")
+  (#set! injection.combined))
+```
+
+### Conditional Injections
+
+```query
+; Only inject if string contains SQL keywords
+((string) @injection.content
+  (#lua-match? @injection.content "SELECT|INSERT|UPDATE|DELETE")
+  (#set! injection.language "sql"))
+```
+
+### Multiple Content Captures
+
+```query
+; Inject both attribute name and value
+((attribute
+  (attribute_name) @injection.content
+  (quoted_attribute_value) @injection.content)
+  (#set! injection.language "javascript"))
+```
+
+## Query Inheritance
+
+Extend injection queries from other languages:
+
+```query
+;; javascript/injections.scm
+;; inherits: ecma
+
+; Add JavaScript-specific injections
+((template_string) @injection.content
+  (#set! injection.language "html"))
+```
+
+## See Also
+
+- [Writing Queries](/treesitter/queries) - Query syntax and predicates
+- [Syntax Highlighting](/treesitter/highlighting) - Multi-language highlighting
+- [Parser Management](/treesitter/parsers) - Working with language trees
+- [Tree-sitter Injections](https://tree-sitter.github.io/tree-sitter/3-syntax-highlighting.html#language-injection) - Official guide

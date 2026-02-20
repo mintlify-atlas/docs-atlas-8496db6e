@@ -1,0 +1,757 @@
+---
+title: Async Programming in Neovim
+description: Patterns and best practices for asynchronous programming in Neovim
+---
+
+## Overview
+
+Neovim's architecture is fundamentally asynchronous, built on libuv's event loop. Understanding async patterns is essential for:
+- Writing non-blocking plugins
+- Implementing responsive UIs
+- Managing concurrent operations
+- Handling RPC communication
+
+This guide covers the patterns, APIs, and best practices for async programming in Neovim.
+
+## Async Event Support
+
+From `dev_arch.txt:182-213`, Neovim handles arbitrary asynchronous events:
+
+**Traditional Vim (blocking):**
+```python
+def state_enter(on_state, data):
+  do
+    key = readkey()           # Block waiting for user input
+  while on_state(data, key)
+```
+
+**Neovim (event-driven):**
+```python
+def state_enter(on_state, data):
+  do
+    event = read_next_event() # Any OS event, not just input
+  while on_state(data, event)
+```
+
+**Event types:**
+- User input (keyboard/mouse)
+- RPC requests
+- Job control callbacks
+- Timers
+- File system events
+- Network I/O
+
+<Note>
+When Neovim receives an async event during a state that doesn't handle it, a special key is used to trigger screen updates without state changes.
+</Note>
+
+## Core Async Patterns
+
+### Callbacks
+
+The fundamental async pattern - function called when operation completes:
+
+```lua
+-- Async file read
+vim.loop.fs_open('file.txt', 'r', 438, function(err, fd)
+  if err then
+    print('Error:', err)
+    return
+  end
+  
+  vim.loop.fs_read(fd, 1024, 0, function(err, data)
+    vim.loop.fs_close(fd)
+    if err then
+      print('Error:', err)
+    else
+      print('Read:', data)
+    end
+  end)
+end)
+```
+
+**Pros:**
+- Simple and direct
+- Efficient (no overhead)
+
+**Cons:**
+- Callback hell with nested operations
+- Error handling scattered
+
+### Promises (Future Pattern)
+
+Not built-in, but implementable:
+
+```lua
+local function read_file(path)
+  return setmetatable({}, {
+    __index = {
+      next = function(self, on_success, on_error)
+        vim.loop.fs_open(path, 'r', 438, function(err, fd)
+          if err then
+            on_error(err)
+          else
+            vim.loop.fs_read(fd, 1024, 0, function(err, data)
+              vim.loop.fs_close(fd)
+              if err then
+                on_error(err)
+              else
+                on_success(data)
+              end
+            end)
+          end
+        end)
+      end
+    }
+  })
+end
+
+read_file('file.txt'):next(
+  function(data) print('Success:', data) end,
+  function(err) print('Error:', err) end
+)
+```
+
+### Async/Await (Coroutines)
+
+Lua coroutines provide async/await-like syntax:
+
+```lua
+local function async_read_file(path)
+  local co = coroutine.running()
+  
+  vim.loop.fs_open(path, 'r', 438, function(err, fd)
+    if err then
+      coroutine.resume(co, nil, err)
+    else
+      vim.loop.fs_read(fd, 1024, 0, function(err, data)
+        vim.loop.fs_close(fd)
+        coroutine.resume(co, data, err)
+      end)
+    end
+  end)
+  
+  return coroutine.yield()
+end
+
+-- Use with coroutine
+local function main()
+  local data, err = async_read_file('file.txt')
+  if err then
+    print('Error:', err)
+  else
+    print('Data:', data)
+  end
+end
+
+coroutine.wrap(main)()
+```
+
+### Neovim's `vim.wait()` Pattern
+
+Blocking wait with event processing:
+
+```lua
+local result = nil
+local done = false
+
+-- Start async operation
+some_async_operation(function(res)
+  result = res
+  done = true
+end)
+
+-- Wait for completion (up to 5 seconds)
+local ok = vim.wait(5000, function()
+  return done
+end)
+
+if ok then
+  print('Result:', result)
+else
+  print('Timeout')
+end
+```
+
+<Warning>
+`vim.wait()` processes the event loop during waiting, so it's not truly blocking. However, it prevents user interaction until the condition is met or timeout occurs.
+</Warning>
+
+## API-Fast Functions
+
+From `dev_arch.txt:154-172`, functions marked as `api-fast` are safe in async contexts:
+
+**Cannot be fast if:**
+- Calls `os_breakcheck()` (may yield execution)
+- Triggers regexp matching
+- Performs wildcard expansion
+- Evaluates expressions
+
+**Example fix:** `nvim__get_runtime` uses `EW_NOBREAK` flag to prevent `os_breakcheck()` during async execution.
+
+```lua
+-- Safe in callbacks (api-fast)
+vim.api.nvim_buf_get_lines(0, 0, -1, false)
+vim.api.nvim_win_get_cursor(0)
+vim.api.nvim_get_current_line()
+
+-- NOT safe in callbacks (may yield)
+vim.fn.search('pattern')  -- Regexp matching
+vim.fn.expand('*.lua')    -- Wildcard expansion
+vim.cmd('normal! gg')     -- May trigger events
+```
+
+<Note>
+Check `:help api-fast` for complete list of fast-safe functions. Generally prefer API functions over Vimscript functions in async contexts.
+</Note>
+
+## Event Scheduling Patterns
+
+### Immediate Fast Events
+
+For thread-safe async operations that don't need editor state:
+
+```c
+void thread_callback(void)
+{
+  // From any thread
+  loop_schedule_fast(&main_loop, 
+    event_create(handle_result, data));
+}
+```
+
+**Use when:**
+- Minimal processing needed
+- No UI updates required
+- Must execute before next input
+
+### Deferred Events
+
+For operations requiring full editor state:
+
+```c
+void thread_callback(void)
+{
+  // Schedules to main_loop.events queue
+  loop_schedule_deferred(&main_loop,
+    event_create(handle_result, data));
+}
+```
+
+**Use when:**
+- UI redraw needed
+- Editor state dependencies
+- Autocmd triggers expected
+
+### Deferred Editor Events
+
+From `dev_arch.txt:102-113`, autocmds should use `aucmd_defer()`:
+
+```c
+void trigger_autocmd(void)
+{
+  // Deferred execution prevents crashes and races
+  aucmd_defer(EVENT_MARKSET, NULL, NULL);
+}
+```
+
+**Benefits:**
+- Predictable execution order
+- Avoids recursive autocmd crashes
+- Prevents race conditions
+
+## Timers
+
+### One-Shot Timer
+
+```lua
+local timer = vim.loop.new_timer()
+timer:start(1000, 0, function()
+  print('Executed after 1 second')
+  timer:close()
+end)
+```
+
+### Repeating Timer
+
+```lua
+local count = 0
+local timer = vim.loop.new_timer()
+timer:start(0, 1000, function()
+  count = count + 1
+  print('Tick:', count)
+  
+  if count >= 10 then
+    timer:stop()
+    timer:close()
+  end
+end)
+```
+
+### Debouncing
+
+Delay execution until operations stop:
+
+```lua
+local timer = vim.loop.new_timer()
+local function debounce(fn, ms)
+  return function(...)
+    local args = {...}
+    timer:stop()
+    timer:start(ms, 0, function()
+      fn(unpack(args))
+    end)
+  end
+end
+
+local save_debounced = debounce(function()
+  vim.cmd('write')
+end, 1000)
+
+-- Call multiple times - only last call executes
+vim.api.nvim_create_autocmd('TextChanged', {
+  callback = save_debounced
+})
+```
+
+### Throttling
+
+Limit execution frequency:
+
+```lua
+local last_run = 0
+local function throttle(fn, ms)
+  return function(...)
+    local now = vim.loop.now()
+    if now - last_run >= ms then
+      last_run = now
+      fn(...)
+    end
+  end
+end
+
+local update_throttled = throttle(function()
+  update_display()
+end, 100)  -- Max 10 times per second
+```
+
+## Job-Based Async Patterns
+
+### Fire and Forget
+
+```lua
+vim.fn.jobstart({'git', 'fetch'}, {
+  on_exit = function(_, code)
+    if code == 0 then
+      vim.notify('Fetch complete')
+    end
+  end
+})
+```
+
+### Collect Output
+
+```lua
+local function run_command_async(cmd, on_complete)
+  local output = {}
+  vim.fn.jobstart(cmd, {
+    stdout_buffered = true,
+    on_stdout = function(_, data)
+      vim.list_extend(output, data)
+    end,
+    on_exit = function(_, code)
+      on_complete(output, code)
+    end
+  })
+end
+
+run_command_async({'ls', '-la'}, function(lines, code)
+  if code == 0 then
+    for _, line in ipairs(lines) do
+      print(line)
+    end
+  end
+end)
+```
+
+### Streaming Output
+
+```lua
+local job_id = vim.fn.jobstart(
+  {'tail', '-f', 'log.txt'},
+  {
+    on_stdout = function(_, data)
+      for _, line in ipairs(data) do
+        if line ~= '' then
+          append_to_buffer(line)
+        end
+      end
+    end
+  }
+)
+
+-- Stop when done
+vim.fn.jobstop(job_id)
+```
+
+## RPC Async Patterns
+
+### Async Request/Response
+
+```lua
+local function call_rpc_async(channel, method, args, callback)
+  vim.fn.rpcrequest(channel, method, unpack(args))
+  -- In practice, use vim.rpc for async handling
+end
+```
+
+### Channel Communication
+
+```lua
+local job_id = vim.fn.jobstart(
+  {'python', 'server.py'},
+  {
+    rpc = true,
+    on_exit = function()
+      print('Server exited')
+    end
+  }
+)
+
+-- Send async notification
+vim.fn.rpcnotify(job_id, 'update', {key = 'value'})
+
+-- Blocking request
+local result = vim.fn.rpcrequest(job_id, 'compute', 42)
+print('Result:', result)
+```
+
+## Error Handling
+
+### Callback Errors
+
+Always handle errors in async callbacks:
+
+```lua
+local function safe_callback(fn)
+  return function(...)
+    local ok, err = pcall(fn, ...)
+    if not ok then
+      vim.api.nvim_err_writeln('Callback error: ' .. err)
+    end
+  end
+end
+
+vim.fn.jobstart(cmd, {
+  on_stdout = safe_callback(function(_, data)
+    -- May throw errors
+    process_data(data)
+  end)
+})
+```
+
+### Timeout Handling
+
+```lua
+local function with_timeout(fn, ms, on_timeout)
+  local timer = vim.loop.new_timer()
+  local done = false
+  
+  timer:start(ms, 0, function()
+    if not done then
+      done = true
+      timer:close()
+      on_timeout()
+    end
+  end)
+  
+  fn(function(...)
+    if not done then
+      done = true
+      timer:close()
+      -- Success callback
+      return ...
+    end
+  end)
+end
+
+with_timeout(
+  function(cb)
+    long_operation(cb)
+  end,
+  5000,
+  function()
+    print('Operation timed out')
+  end
+)
+```
+
+## Concurrency Patterns
+
+### Parallel Execution
+
+Run multiple operations concurrently:
+
+```lua
+local function parallel(tasks, on_complete)
+  local results = {}
+  local remaining = #tasks
+  
+  for i, task in ipairs(tasks) do
+    task(function(result)
+      results[i] = result
+      remaining = remaining - 1
+      
+      if remaining == 0 then
+        on_complete(results)
+      end
+    end)
+  end
+end
+
+parallel({
+  function(cb) read_file('a.txt', cb) end,
+  function(cb) read_file('b.txt', cb) end,
+  function(cb) read_file('c.txt', cb) end,
+}, function(files)
+  print('All files read:', vim.inspect(files))
+end)
+```
+
+### Sequential Execution
+
+Run operations in order:
+
+```lua
+local function sequence(tasks, on_complete)
+  local results = {}
+  local index = 1
+  
+  local function run_next()
+    if index > #tasks then
+      on_complete(results)
+      return
+    end
+    
+    local task = tasks[index]
+    index = index + 1
+    
+    task(function(result)
+      table.insert(results, result)
+      run_next()
+    end)
+  end
+  
+  run_next()
+end
+
+sequence({
+  function(cb) step1(cb) end,
+  function(cb) step2(cb) end,
+  function(cb) step3(cb) end,
+}, function(results)
+  print('All steps complete')
+end)
+```
+
+### Rate Limiting
+
+Limit concurrent operations:
+
+```lua
+local function rate_limit(max_concurrent, tasks, on_complete)
+  local active = 0
+  local index = 1
+  local results = {}
+  
+  local function try_start_next()
+    while active < max_concurrent and index <= #tasks do
+      active = active + 1
+      local task_index = index
+      local task = tasks[index]
+      index = index + 1
+      
+      task(function(result)
+        results[task_index] = result
+        active = active - 1
+        
+        if index > #tasks and active == 0 then
+          on_complete(results)
+        else
+          try_start_next()
+        end
+      end)
+    end
+  end
+  
+  try_start_next()
+end
+
+-- Process 100 files, max 5 at a time
+local tasks = {}
+for i = 1, 100 do
+  tasks[i] = function(cb)
+    process_file(i, cb)
+  end
+end
+
+rate_limit(5, tasks, function(results)
+  print('All files processed')
+end)
+```
+
+## Best Practices
+
+<Steps>
+
+### Use API-Fast Functions
+In async callbacks, prefer `vim.api.*` over `vim.fn.*` and `vim.cmd()`.
+
+### Handle All Errors
+Wrap callbacks in `pcall()` to prevent uncaught errors.
+
+### Clean Up Resources
+Always close timers, stop jobs, and release handles.
+
+### Avoid Blocking
+Don't use `vim.wait()` in hot paths - prefer pure async patterns.
+
+### Test Async Code
+Use `vim.wait()` in tests to ensure async operations complete.
+
+### Document Threading
+Clearly mark functions that may be called from threads.
+
+</Steps>
+
+## Common Pitfalls
+
+### Accessing Editor State from Threads
+
+<Warning>
+NEVER call Neovim API functions directly from threads. Use `loop_schedule_fast()` or `vim.schedule()` to marshal to main thread.
+</Warning>
+
+```lua
+-- WRONG: Crashes!
+local thread = vim.loop.new_thread(function()
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, {'line'})
+end)
+
+-- CORRECT: Schedule to main thread
+local thread = vim.loop.new_thread(function()
+  vim.schedule(function()
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, {'line'})
+  end)
+end)
+```
+
+### Forgotten Cleanup
+
+```lua
+-- WRONG: Timer never closes
+local timer = vim.loop.new_timer()
+timer:start(1000, 0, function()
+  print('Tick')
+  -- Forgot timer:close()!
+end)
+
+-- CORRECT: Always cleanup
+local timer = vim.loop.new_timer()
+timer:start(1000, 0, function()
+  print('Tick')
+  timer:close()  -- Essential!
+end)
+```
+
+### Race Conditions
+
+```lua
+-- WRONG: Race condition
+local data = nil
+start_async_operation(function(result)
+  data = result
+end)
+process_data(data)  -- data is still nil!
+
+-- CORRECT: Process in callback
+start_async_operation(function(result)
+  process_data(result)
+end)
+```
+
+### Callback Hell
+
+```lua
+-- WRONG: Deeply nested callbacks
+step1(function(a)
+  step2(a, function(b)
+    step3(b, function(c)
+      step4(c, function(d)
+        print(d)
+      end)
+    end)
+  end)
+end)
+
+-- CORRECT: Use coroutines or promise pattern
+local co = coroutine.create(function()
+  local a = await(step1)
+  local b = await(step2, a)
+  local c = await(step3, b)
+  local d = await(step4, c)
+  print(d)
+end)
+coroutine.resume(co)
+```
+
+## Debugging Async Code
+
+### Enable Event Loop Logging
+
+```bash
+NVIM_LOG_FILE=nvim.log NVIM_LOG_LEVEL=DEBUG nvim
+```
+
+### Add Trace Points
+
+```lua
+local function trace(name)
+  print(string.format('[%.3f] %s', vim.loop.now() / 1000, name))
+end
+
+start_operation(function()
+  trace('Operation started')
+  process_data(function()
+    trace('Data processed')
+  end)
+end)
+```
+
+### Use `vim.wait()` in Tests
+
+```lua
+describe('async operation', function()
+  it('completes successfully', function()
+    local done = false
+    local result = nil
+    
+    async_operation(function(res)
+      result = res
+      done = true
+    end)
+    
+    vim.wait(5000, function() return done end)
+    assert.is_not_nil(result)
+  end)
+end)
+```
+
+## See Also
+
+- [Event Loop Architecture](/development/event-loop) - Core event processing
+- [Job Control System](/development/job-control) - Process management
+- [UI Protocol](/development/ui-protocol) - UI async events
+- `:help lua-loop` - libuv bindings
+- `:help api-fast` - Fast-safe functions
+- `:help vim.wait()` - Blocking wait pattern

@@ -1,0 +1,239 @@
+---
+title: Built-in Terminal Emulator
+description: Learn how to use Neovim's powerful built-in terminal emulator for seamless shell integration
+---
+
+Neovim embeds a VT220/xterm terminal emulator based on libvterm, allowing you to run shell commands and interactive programs directly within Neovim.
+
+## Starting a Terminal
+
+There are several ways to create a terminal buffer:
+
+<Tabs>
+  <Tab title="Command">
+    ```vim
+    :terminal
+    ```
+    Opens a terminal in the current window.
+  </Tab>
+  <Tab title="Shorthand">
+    ```vim
+    :term
+    ```
+    Same as `:terminal` but shorter.
+  </Tab>
+  <Tab title="Direct Edit">
+    ```vim
+    :edit term://bash
+    :vsplit term://top
+    ```
+    Opens terminal buffers by editing special `term://` URLs.
+  </Tab>
+</Tabs>
+
+<Note>
+When the terminal starts, the buffer is named in the format: `term://{cwd}//{pid}:{cmd}`
+</Note>
+
+## Terminal Mode
+
+### Entering Terminal Mode
+
+To send input to the terminal, enter **Terminal mode** using:
+
+- `i` or `a` - Enter insert mode (becomes terminal mode in terminal buffers)
+- `:startinsert` - Programmatically enter terminal mode
+
+### Exiting Terminal Mode
+
+In Terminal mode, all keys except `<C-\>` are sent to the underlying program:
+
+```vim
+<C-\><C-N>  " Return to normal mode
+<C-\><C-O>  " Execute one normal mode command, then return to terminal mode
+```
+
+<Tip>
+Map `<Esc>` to exit terminal mode for easier navigation:
+```vim
+:tnoremap <Esc> <C-\><C-n>
+```
+</Tip>
+
+## Window Navigation from Terminal
+
+Navigate between windows seamlessly using `ALT` key combinations:
+
+```vim
+" Terminal mode mappings
+tnoremap <A-h> <C-\><C-N><C-w>h
+tnoremap <A-j> <C-\><C-N><C-w>j
+tnoremap <A-k> <C-\><C-N><C-w>k
+tnoremap <A-l> <C-\><C-N><C-w>l
+
+" Insert mode mappings
+inoremap <A-h> <C-\><C-N><C-w>h
+inoremap <A-j> <C-\><C-N><C-w>j
+inoremap <A-k> <C-\><C-N><C-w>k
+inoremap <A-l> <C-\><C-N><C-w>l
+
+" Normal mode mappings
+nnoremap <A-h> <C-w>h
+nnoremap <A-j> <C-w>j
+nnoremap <A-k> <C-w>k
+nnoremap <A-l> <C-w>l
+```
+
+## Configuration Options
+
+### Terminal-Specific Settings
+
+```vim
+" Customize terminal behavior
+augroup terminal_settings
+  autocmd!
+  autocmd TermOpen * setlocal list
+  autocmd TermOpen * setlocal signcolumn=auto
+  autocmd TermOpen * setlocal statusline=%{b:term_title}
+augroup END
+```
+
+### Terminal Colors
+
+Customize the terminal color palette using variables:
+
+```vim
+let g:terminal_color_0  = '#282828'
+let g:terminal_color_1  = '#cc241d'
+let g:terminal_color_2  = '#98971a'
+let g:terminal_color_3  = '#d79921'
+let g:terminal_color_4  = '#458588'
+let g:terminal_color_5  = '#b16286'
+let g:terminal_color_6  = '#689d6a'
+let g:terminal_color_7  = '#a89984'
+let g:terminal_color_8  = '#928374'
+let g:terminal_color_9  = '#fb4934'
+let g:terminal_color_10 = '#b8bb26'
+let g:terminal_color_11 = '#fabd2f'
+let g:terminal_color_12 = '#83a598'
+let g:terminal_color_13 = '#d3869b'
+let g:terminal_color_14 = '#8ec07c'
+let g:terminal_color_15 = '#ebdbb2'
+```
+
+<Note>
+Terminal colors only work for RGB UIs. The variables are read during `TermOpen`.
+</Note>
+
+## Advanced Features
+
+### Shell Integration
+
+Terminals can emit OSC 7 sequences to announce directory changes:
+
+```lua
+-- Handle OSC 7 directory changes
+vim.api.nvim_create_autocmd('TermRequest', {
+  desc = 'Handles OSC 7 dir change requests',
+  callback = function(ev)
+    local val, n = string.gsub(ev.data.sequence, '\027]7;file://[^/]*', '')
+    if n > 0 then
+      local dir = val
+      if vim.fn.isdirectory(dir) == 0 then
+        vim.notify('invalid dir: '..dir)
+        return
+      end
+      vim.b[ev.buf].osc7_dir = dir
+      if vim.api.nvim_get_current_buf() == ev.buf then
+        vim.cmd.lcd(dir)
+      end
+    end
+  end
+})
+```
+
+### Shell Prompt Navigation
+
+If your shell emits OSC 133 sequences, you can navigate between prompts:
+
+```vim
+]]  " Jump to next prompt
+[[  " Jump to previous prompt
+```
+
+<Tip>
+Configure bash to emit OSC 133:
+```bash
+PROMPT_COMMAND='printf "\033]133;A\007"'
+```
+</Tip>
+
+## Status Variables
+
+Terminal buffers maintain special variables:
+
+- `b:term_title` - Terminal title (user-writable)
+- `&channel` - Terminal PTY job-id (use with `chansend()`)
+
+```vim
+" Display terminal title in statusline
+autocmd TermOpen * setlocal statusline=%{b:term_title}
+
+" Check if terminal job is still running
+let running = jobwait([&channel], 0)[0] == -1
+```
+
+## Terminal Events
+
+Autocommands for terminal lifecycle:
+
+```vim
+augroup terminal_events
+  autocmd!
+  autocmd TermOpen  * echom 'Terminal opened'
+  autocmd TermEnter * echom 'Entered terminal'
+  autocmd TermLeave * echom 'Left terminal'
+  autocmd TermClose * echom 'Terminal closed with status: ' . v:event.status
+augroup END
+```
+
+## Debugging with :Termdebug
+
+Neovim includes a built-in GDB integration plugin:
+
+<Steps>
+  <Step title="Load the plugin">
+    ```vim
+    :packadd termdebug
+    ```
+  </Step>
+  
+  <Step title="Start debugging">
+    ```vim
+    :Termdebug vim
+    :TermdebugCommand vim --clean -c ':set nu'
+    ```
+  </Step>
+  
+  <Step title="Use debugging commands">
+    - `:Break` - Set breakpoint at cursor
+    - `:Clear` - Remove breakpoint
+    - `:Step` - Step into
+    - `:Over` - Step over
+    - `:Continue` - Continue execution
+    - `:Evaluate` - Evaluate expression under cursor
+  </Step>
+</Steps>
+
+<Note>
+The debugger opens three windows: source code, gdb commands, and program output.
+</Note>
+
+## Mouse Support
+
+Mouse behavior in terminal buffers:
+
+- If the program enables mouse events → forwarded to program
+- If mouse events disabled → processed as normal buffer
+- Clicking another window → terminal loses focus
+- Mouse wheel in another window → scrolls that window without losing terminal focus

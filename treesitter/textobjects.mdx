@@ -1,0 +1,670 @@
+---
+title: Text Objects with Treesitter
+description: Define custom text objects based on syntax tree nodes for powerful code navigation and editing
+---
+
+Treesitter text objects allow you to select, navigate, and manipulate code based on its syntactic structure (functions, classes, parameters, etc.) rather than just text patterns.
+
+## Overview
+
+Text objects in Vim/Neovim allow operations like:
+- `vaf` - visually select a function
+- `dip` - delete inner parameter
+- `cic` - change inner class
+- `]f` - jump to next function
+
+Treesitter makes these operations syntax-aware and language-specific.
+
+## Using nvim-treesitter-textobjects
+
+The most common way to use treesitter textobjects is through the [nvim-treesitter-textobjects](https://github.com/nvim-treesitter/nvim-treesitter-textobjects) plugin.
+
+### Installation
+
+<CodeGroup>
+```lua lazy.nvim
+{
+  'nvim-treesitter/nvim-treesitter-textobjects',
+  dependencies = 'nvim-treesitter/nvim-treesitter',
+  config = function()
+    require('nvim-treesitter.configs').setup({
+      textobjects = {
+        -- Configuration here
+      },
+    })
+  end,
+}
+```
+
+```lua packer.nvim
+use {
+  'nvim-treesitter/nvim-treesitter-textobjects',
+  after = 'nvim-treesitter',
+  config = function()
+    require('nvim-treesitter.configs').setup({
+      textobjects = {
+        -- Configuration here
+      },
+    })
+  end,
+}
+```
+</CodeGroup>
+
+### Select Text Objects
+
+Define keymaps for selecting text objects:
+
+```lua
+require('nvim-treesitter.configs').setup({
+  textobjects = {
+    select = {
+      enable = true,
+      lookahead = true,  -- Jump to next match if not on one
+      
+      keymaps = {
+        -- Functions
+        ['af'] = '@function.outer',
+        ['if'] = '@function.inner',
+        
+        -- Classes
+        ['ac'] = '@class.outer',
+        ['ic'] = '@class.inner',
+        
+        -- Conditionals
+        ['ai'] = '@conditional.outer',
+        ['ii'] = '@conditional.inner',
+        
+        -- Loops
+        ['al'] = '@loop.outer',
+        ['il'] = '@loop.inner',
+        
+        -- Parameters/Arguments
+        ['aa'] = '@parameter.outer',
+        ['ia'] = '@parameter.inner',
+        
+        -- Comments
+        ['aC'] = '@comment.outer',
+        
+        -- Blocks
+        ['ab'] = '@block.outer',
+        ['ib'] = '@block.inner',
+      },
+      
+      selection_modes = {
+        ['@function.outer'] = 'V',  -- Line-wise
+        ['@class.outer'] = 'V',     -- Line-wise
+        ['@parameter.outer'] = 'v', -- Char-wise
+      },
+    },
+  },
+})
+```
+
+Now you can use:
+- `vif` - select inner function
+- `daf` - delete a function
+- `vaa` - select a parameter
+- `cic` - change inner class
+
+### Move Between Text Objects
+
+Navigate between syntax nodes:
+
+```lua
+require('nvim-treesitter.configs').setup({
+  textobjects = {
+    move = {
+      enable = true,
+      set_jumps = true,  -- Add to jumplist
+      
+      goto_next_start = {
+        [']f'] = '@function.outer',
+        [']c'] = '@class.outer',
+        [']a'] = '@parameter.inner',
+        [']b'] = '@block.outer',
+      },
+      
+      goto_next_end = {
+        [']F'] = '@function.outer',
+        [']C'] = '@class.outer',
+      },
+      
+      goto_previous_start = {
+        ['[f'] = '@function.outer',
+        ['[c'] = '@class.outer',
+        ['[a'] = '@parameter.inner',
+        ['[b'] = '@block.outer',
+      },
+      
+      goto_previous_end = {
+        ['[F'] = '@function.outer',
+        ['[C'] = '@class.outer',
+      },
+    },
+  },
+})
+```
+
+Navigation examples:
+- `]f` - jump to next function start
+- `[f` - jump to previous function start
+- `]F` - jump to next function end
+- `]a` - jump to next parameter
+
+### Swap Text Objects
+
+Swap syntax nodes with adjacent ones:
+
+```lua
+require('nvim-treesitter.configs').setup({
+  textobjects = {
+    swap = {
+      enable = true,
+      swap_next = {
+        ['<leader>a'] = '@parameter.inner',
+        ['<leader>f'] = '@function.outer',
+      },
+      swap_previous = {
+        ['<leader>A'] = '@parameter.inner',
+        ['<leader>F'] = '@function.outer',
+      },
+    },
+  },
+})
+```
+
+Usage:
+- `<leader>a` - swap parameter with next
+- `<leader>A` - swap parameter with previous
+- `<leader>f` - swap function with next
+
+### LSP Interop
+
+Integrate with LSP symbol selection:
+
+```lua
+require('nvim-treesitter.configs').setup({
+  textobjects = {
+    lsp_interop = {
+      enable = true,
+      border = 'rounded',
+      peek_definition_code = {
+        ['<leader>df'] = '@function.outer',
+        ['<leader>dC'] = '@class.outer',
+      },
+    },
+  },
+})
+```
+
+## Creating Custom Text Objects
+
+### Writing Textobject Queries
+
+Create `queries/{lang}/textobjects.scm`:
+
+<CodeGroup>
+```scheme Lua Textobjects
+;; queries/lua/textobjects.scm
+
+; Functions
+(function_declaration) @function.outer
+(function_declaration
+  body: (block) @function.inner)
+
+(function_definition) @function.outer
+(function_definition
+  body: (block) @function.inner)
+
+; Parameters
+(parameters
+  (identifier) @parameter.inner)
+
+; Conditionals
+(if_statement) @conditional.outer
+(if_statement
+  condition: (_) @conditional.inner)
+
+; Loops
+(for_statement) @loop.outer
+(for_statement
+  body: (block) @loop.inner)
+
+(while_statement) @loop.outer
+(while_statement
+  body: (block) @loop.inner)
+
+; Blocks
+(block) @block.outer
+(block) @block.inner
+
+; Comments
+(comment) @comment.outer
+
+; Tables
+(table_constructor) @table.outer
+```
+
+```scheme Python Textobjects
+;; queries/python/textobjects.scm
+
+; Functions
+(function_definition) @function.outer
+(function_definition
+  body: (block) @function.inner)
+
+; Classes
+(class_definition) @class.outer
+(class_definition
+  body: (block) @class.inner)
+
+; Parameters
+(parameters
+  (identifier) @parameter.inner)
+(parameters
+  (typed_parameter) @parameter.inner)
+(parameters
+  (default_parameter) @parameter.inner)
+
+; Arguments
+(argument_list
+  (_) @argument.inner)
+
+; Conditionals
+(if_statement) @conditional.outer
+(if_statement
+  consequence: (block) @conditional.inner)
+
+; Loops
+(for_statement) @loop.outer
+(for_statement
+  body: (block) @loop.inner)
+
+(while_statement) @loop.outer
+(while_statement
+  body: (block) @loop.inner)
+
+; Comprehensions
+(list_comprehension) @comprehension.outer
+(dictionary_comprehension) @comprehension.outer
+
+; Comments
+(comment) @comment.outer
+```
+
+```scheme JavaScript Textobjects
+;; queries/javascript/textobjects.scm
+
+; Functions
+(function_declaration) @function.outer
+(function_declaration
+  body: (statement_block) @function.inner)
+
+(arrow_function) @function.outer
+(arrow_function
+  body: (_) @function.inner)
+
+(method_definition) @function.outer
+(method_definition
+  body: (statement_block) @function.inner)
+
+; Classes
+(class_declaration) @class.outer
+(class_declaration
+  body: (class_body) @class.inner)
+
+; Parameters
+(formal_parameters
+  (identifier) @parameter.inner)
+(formal_parameters
+  (rest_pattern) @parameter.inner)
+
+; Arguments
+(arguments
+  (_) @argument.inner)
+
+; Conditionals
+(if_statement) @conditional.outer
+(if_statement
+  consequence: (_) @conditional.inner)
+
+(ternary_expression) @conditional.outer
+
+; Loops
+(for_statement) @loop.outer
+(for_statement
+  body: (_) @loop.inner)
+
+(while_statement) @loop.outer
+(while_statement
+  body: (_) @loop.inner)
+
+; Objects
+(object) @object.outer
+(pair) @property.outer
+
+; JSX
+(jsx_element) @jsx.outer
+(jsx_self_closing_element) @jsx.outer
+```
+</CodeGroup>
+
+### Inner vs Outer
+
+<ParamField path="@*.outer" type="capture">
+  Includes the entire construct (keywords, braces, etc.)
+</ParamField>
+
+<ParamField path="@*.inner" type="capture">
+  Only the content/body of the construct
+</ParamField>
+
+```lua
+function hello(name)
+  print("Hello " .. name)
+end
+```
+
+- `@function.outer` selects entire function including `function` and `end`
+- `@function.inner` selects only the body: `print("Hello " .. name)`
+
+### Multi-Capture Textobjects
+
+Capture multiple nodes as one textobject:
+
+```scheme
+; Capture from function keyword to body
+(function_declaration
+  "function" @_start
+  body: (block) @_end) @function.outer
+
+; Capture parameter list without parens
+(parameters
+  "(" @_start
+  ")" @_end) @parameter.list
+```
+
+## Manual Implementation
+
+Implement textobjects without plugins:
+
+### Basic Textobject Function
+
+```lua
+-- Select treesitter textobject
+local function select_textobject(query_string, textobject)
+  local bufnr = vim.api.nvim_get_current_buf()
+  local lang = vim.bo[bufnr].filetype
+  
+  -- Parse query
+  local query = vim.treesitter.query.parse(lang, query_string)
+  if not query then
+    return
+  end
+  
+  -- Get node at cursor
+  local node = vim.treesitter.get_node()
+  if not node then
+    return
+  end
+  
+  -- Find parent matching textobject
+  while node do
+    local start_row, start_col, end_row, end_col = node:range()
+    
+    for id, match_node in query:iter_captures(node, bufnr) do
+      if query.captures[id] == textobject then
+        -- Select the range
+        vim.api.nvim_win_set_cursor(0, { start_row + 1, start_col })
+        vim.cmd('normal! v')
+        vim.api.nvim_win_set_cursor(0, { end_row + 1, end_col })
+        return
+      end
+    end
+    
+    node = node:parent()
+  end
+end
+
+-- Usage
+vim.keymap.set({'o', 'x'}, 'af', function()
+  select_textobject('(function_declaration) @function', 'function')
+end)
+```
+
+### Jump to Next Textobject
+
+```lua
+local function goto_next_textobject(query_string, capture_name)
+  local bufnr = vim.api.nvim_get_current_buf()
+  local lang = vim.bo[bufnr].filetype
+  
+  local query = vim.treesitter.query.parse(lang, query_string)
+  if not query then
+    return
+  end
+  
+  local parser = vim.treesitter.get_parser(bufnr, lang)
+  local tree = parser:parse()[1]
+  local root = tree:root()
+  
+  local cursor = vim.api.nvim_win_get_cursor(0)
+  local cursor_row = cursor[1] - 1
+  
+  local next_node = nil
+  local next_row = math.huge
+  
+  for id, node in query:iter_captures(root, bufnr) do
+    if query.captures[id] == capture_name then
+      local start_row = node:range()
+      if start_row > cursor_row and start_row < next_row then
+        next_node = node
+        next_row = start_row
+      end
+    end
+  end
+  
+  if next_node then
+    local row, col = next_node:range()
+    vim.api.nvim_win_set_cursor(0, { row + 1, col })
+  end
+end
+
+-- Usage
+vim.keymap.set('n', ']f', function()
+  goto_next_textobject('(function_declaration) @func', 'func')
+end)
+```
+
+## Common Textobject Captures
+
+Standard capture names used across languages:
+
+<ResponseField name="@function.outer" type="capture">
+  Entire function including signature and body
+</ResponseField>
+
+<ResponseField name="@function.inner" type="capture">
+  Function body only
+</ResponseField>
+
+<ResponseField name="@class.outer" type="capture">
+  Entire class/struct/interface
+</ResponseField>
+
+<ResponseField name="@class.inner" type="capture">
+  Class body only
+</ResponseField>
+
+<ResponseField name="@conditional.outer" type="capture">
+  Entire if/else/switch statement
+</ResponseField>
+
+<ResponseField name="@conditional.inner" type="capture">
+  Condition or consequence
+</ResponseField>
+
+<ResponseField name="@loop.outer" type="capture">
+  Entire loop construct
+</ResponseField>
+
+<ResponseField name="@loop.inner" type="capture">
+  Loop body
+</ResponseField>
+
+<ResponseField name="@parameter.inner" type="capture">
+  Individual parameter/argument
+</ResponseField>
+
+<ResponseField name="@parameter.outer" type="capture">
+  Parameter with type annotations
+</ResponseField>
+
+<ResponseField name="@comment.outer" type="capture">
+  Comment block
+</ResponseField>
+
+<ResponseField name="@block.outer" type="capture">
+  Code block
+</ResponseField>
+
+## Advanced Examples
+
+### Language-Specific Textobjects
+
+<CodeGroup>
+```scheme Rust
+;; queries/rust/textobjects.scm
+
+; Impl blocks
+(impl_item) @impl.outer
+(impl_item
+  body: (declaration_list) @impl.inner)
+
+; Trait definitions
+(trait_item) @trait.outer
+(trait_item
+  body: (declaration_list) @trait.inner)
+
+; Match arms
+(match_arm) @match_arm.outer
+
+; Lifetime annotations
+(lifetime) @lifetime.inner
+
+; Type parameters
+(type_parameters
+  (type_identifier) @type_param.inner)
+```
+
+```scheme Go
+;; queries/go/textobjects.scm
+
+; Interface definitions
+(interface_type) @interface.outer
+
+; Method receivers
+(method_declaration
+  receiver: (parameter_list) @receiver.inner)
+
+; Struct fields
+(field_declaration) @field.outer
+
+; Defer statements
+(defer_statement) @defer.outer
+
+; Go statements (goroutines)
+(go_statement) @goroutine.outer
+```
+
+```scheme TypeScript
+;; queries/typescript/textobjects.scm
+;; inherits: javascript
+
+; Type definitions
+(type_alias_declaration) @type.outer
+(interface_declaration) @interface.outer
+
+; Generic parameters
+(type_parameters
+  (_) @type_param.inner)
+
+; Decorators
+(decorator) @decorator.outer
+```
+</CodeGroup>
+
+### Context-Aware Textobjects
+
+Use predicates for smarter selection:
+
+```scheme
+; Only select exported functions
+((function_declaration) @function.exported
+  (#match? @function.exported "^export"))
+
+; Select async functions
+((function_declaration) @function.async
+  (#match? @function.async "async"))
+
+; Select test functions
+((function_declaration
+    name: (identifier) @_name) @function.test
+  (#match? @_name "^test"))
+```
+
+## Best Practices
+
+<Tip>
+**Use consistent naming**
+
+Stick to standard names (`@function.outer`, `@class.inner`, etc.) for consistency across languages.
+</Tip>
+
+<Tip>
+**Provide both inner and outer**
+
+Always define both variants when possible:
+
+```scheme
+(function_declaration) @function.outer
+(function_declaration
+  body: (block) @function.inner)
+```
+</Tip>
+
+<Tip>
+**Test with different syntaxes**
+
+Ensure your textobjects work with various code patterns:
+
+```lua
+-- Should all be selectable
+function a() end
+local b = function() end
+local c = function() return 1 end
+```
+</Tip>
+
+<Warning>
+**Don't overlap captures**
+
+Avoid having multiple outer captures for the same range - it can cause confusion:
+
+```scheme
+; ❌ Bad: overlapping
+(function_declaration) @function.outer
+(function_declaration) @definition.outer
+
+; ✅ Good: distinct
+(function_declaration) @function.outer
+(function_declaration body: (_) @function.inner)
+```
+</Warning>
+
+## See Also
+
+- [API Reference](/treesitter/api) - Core Treesitter APIs
+- [Custom Queries](/treesitter/custom-queries) - Query syntax and usage
+- [Code Folding](/treesitter/folds) - Syntax-aware folding

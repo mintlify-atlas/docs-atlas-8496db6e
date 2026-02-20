@@ -1,0 +1,414 @@
+---
+title: Autocommand Events
+description: Autocommand events for tracking buffer and editor state changes
+---
+
+Neovim provides autocommand (autocmd) events that fire in response to various editor actions. These events enable plugins and clients to react to buffer changes, window events, and editor lifecycle events.
+
+## Overview
+
+Autocommands are registered using `nvim_create_autocmd()` and execute callbacks when specific events occur. Unlike UI events which are pushed to external UIs, autocmd events trigger registered handlers within Neovim.
+
+## Buffer Update Events
+
+API clients can subscribe to buffer changes using `nvim_buf_attach()`.
+
+### nvim_buf_lines_event
+
+```lua
+nvim_buf_lines_event[buf, changedtick, firstline, lastline, linedata, more]
+```
+
+<ResponseField name="buf" type="integer">
+  Buffer handle (buffer number)
+</ResponseField>
+
+<ResponseField name="changedtick" type="integer|nil">
+  Value of `b:changedtick` after the change. If `v:null`, this is a display change only (like with `'inccommand'` preview) and buffer contents didn't change.
+</ResponseField>
+
+<ResponseField name="firstline" type="integer">
+  First line that was replaced (0-indexed)
+</ResponseField>
+
+<ResponseField name="lastline" type="integer">
+  End of replaced range (0-indexed, exclusive)
+</ResponseField>
+
+<ResponseField name="linedata" type="array">
+  List of strings containing new buffer lines. Empty lines sent as empty strings.
+</ResponseField>
+
+<ResponseField name="more" type="boolean">
+  True if change is multipart (chunked into multiple events)
+</ResponseField>
+
+Fired when buffer text changes. Granularity is line-based: changing a single character sends the entire line.
+
+**Example: Tracking changes**
+
+```lua
+local ns = vim.api.nvim_create_namespace('my-plugin')
+local buf = vim.api.nvim_get_current_buf()
+
+vim.api.nvim_buf_attach(buf, false, {
+  on_lines = function(_, buf, changedtick, firstline, lastline, new_lastline)
+    if changedtick then
+      print(string.format('Lines %d-%d changed', firstline, lastline))
+      -- Get new text
+      local lines = vim.api.nvim_buf_get_lines(buf, firstline, new_lastline, true)
+      for i, line in ipairs(lines) do
+        print(string.format('  %d: %s', firstline + i, line))
+      end
+    end
+  end
+})
+```
+
+<Note>
+The granularity is line-based. If you change a single character, the entire line is sent in `linedata`.
+</Note>
+
+### nvim_buf_changedtick_event
+
+```lua
+nvim_buf_changedtick_event[buf, changedtick]
+```
+
+<ResponseField name="buf" type="integer">
+  Buffer handle
+</ResponseField>
+
+<ResponseField name="changedtick" type="integer">
+  New value of `b:changedtick`
+</ResponseField>
+
+Fired when `b:changedtick` increments but no text changed. Relevant for undo/redo operations.
+
+### nvim_buf_detach_event
+
+```lua
+nvim_buf_detach_event[buf]
+```
+
+<ResponseField name="buf" type="integer">
+  Buffer handle
+</ResponseField>
+
+Fired when buffer is detached (updates disabled). Occurs when:
+- Buffer is abandoned and `'hidden'` is not set
+- Buffer is reloaded (e.g., `:edit` or external change with `'autoread'`)
+- Buffer contents are unloaded from memory
+
+### Attaching to Buffers
+
+Use `nvim_buf_attach()` to subscribe to buffer events:
+
+```lua
+vim.api.nvim_buf_attach(buffer, send_buffer, opts)
+```
+
+<ParamField path="buffer" type="integer" required>
+  Buffer handle, or 0 for current buffer
+</ParamField>
+
+<ParamField path="send_buffer" type="boolean" required>
+  Send initial notification with entire buffer contents
+</ParamField>
+
+<ParamField path="opts" type="dict" required>
+  Callbacks:
+  - `on_lines`: Invoked on buffer text changes
+  - `on_changedtick`: Invoked when changedtick increments without text changes
+  - `on_detach`: Invoked when buffer is detached
+  - `utf_sizes`: If true, include UTF-32/UTF-16 sizes in on_lines
+</ParamField>
+
+**Lua Callback Signature:**
+
+```lua
+on_lines = function(event_type, buf, changedtick, firstline, lastline, 
+                    new_lastline, old_byte_size, old_utf32_size, old_utf16_size)
+  -- Return true to detach
+  return false
+end
+```
+
+<ResponseField name="old_byte_size" type="integer">
+  Total bytes in replaced region (including final newline)
+</ResponseField>
+
+<ResponseField name="old_utf32_size" type="integer">
+  UTF-32 size of deleted region (only if `utf_sizes=true`)
+</ResponseField>
+
+<ResponseField name="old_utf16_size" type="integer">
+  UTF-16 size of deleted region (only if `utf_sizes=true`)
+</ResponseField>
+
+<Warning>
+Callbacks run in a restricted context with textlock active. You cannot change buffer contents or window layout. Use `vim.schedule()` to defer such operations.
+</Warning>
+
+## Lifecycle Autocommands
+
+Standard autocommand events tracked by `nvim_create_autocmd()`.
+
+### BufEnter / BufLeave
+
+Fired when entering or leaving a buffer.
+
+```lua
+vim.api.nvim_create_autocmd('BufEnter', {
+  pattern = '*',
+  callback = function(args)
+    print('Entered buffer ' .. args.buf)
+  end
+})
+```
+
+### BufNew / BufAdd
+
+- `BufNew`: New buffer created
+- `BufAdd`: Buffer added to buffer list
+
+### BufDelete / BufWipeout
+
+- `BufDelete`: Buffer deleted from buffer list
+- `BufWipeout`: Buffer completely wiped out
+
+### BufWrite / BufWritePost
+
+- `BufWrite`: Before writing buffer to file
+- `BufWritePost`: After writing buffer to file
+
+```lua
+vim.api.nvim_create_autocmd('BufWritePost', {
+  pattern = '*.lua',
+  callback = function()
+    print('Lua file saved')
+    -- Reload configuration
+  end
+})
+```
+
+### TextChanged / TextChangedI
+
+- `TextChanged`: Text changed in Normal mode
+- `TextChangedI`: Text changed in Insert mode
+
+<Note>
+For more granular tracking, use `nvim_buf_attach()` which provides line-level details.
+</Note>
+
+### InsertEnter / InsertLeave
+
+Fired when entering or leaving Insert mode.
+
+```lua
+vim.api.nvim_create_autocmd({'InsertEnter', 'InsertLeave'}, {
+  callback = function(args)
+    if args.event == 'InsertEnter' then
+      print('Entering insert mode')
+    else
+      print('Leaving insert mode')
+    end
+  end
+})
+```
+
+### CursorMoved / CursorMovedI
+
+- `CursorMoved`: Cursor moved in Normal mode
+- `CursorMovedI`: Cursor moved in Insert mode
+
+<Warning>
+These fire frequently and can impact performance. Use sparingly.
+</Warning>
+
+## Window Events
+
+### WinEnter / WinLeave
+
+Fired when entering or leaving a window.
+
+### WinNew / WinClosed
+
+- `WinNew`: After creating new window
+- `WinClosed`: After closing window
+
+```lua
+vim.api.nvim_create_autocmd('WinClosed', {
+  callback = function(args)
+    print('Window ' .. args.match .. ' closed')
+  end
+})
+```
+
+### WinScrolled
+
+Fired after scrolling or resizing a window.
+
+```lua
+vim.api.nvim_create_autocmd('WinScrolled', {
+  callback = function()
+    local winid = vim.api.nvim_get_current_win()
+    local view = vim.fn.winsaveview()
+    print('Scrolled to line ' .. view.topline)
+  end
+})
+```
+
+## Focus Events
+
+### FocusGained / FocusLost
+
+Fired when Neovim gains or loses focus.
+
+```lua
+vim.api.nvim_create_autocmd('FocusLost', {
+  callback = function()
+    -- Auto-save on focus lost
+    vim.cmd('silent! wall')
+  end
+})
+```
+
+For UI clients, use `nvim_ui_set_focus()`:
+
+```lua
+vim.api.nvim_ui_set_focus(channel_id, gained)
+```
+
+## LSP and Diagnostic Events
+
+### LspAttach / LspDetach
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    print('LSP attached: ' .. client.name)
+    
+    -- Set up buffer-local keymaps
+    vim.keymap.set('n', 'gd', vim.lsp.buf.definition, {buffer = args.buf})
+  end
+})
+```
+
+### DiagnosticChanged
+
+Fired when diagnostics change in a buffer.
+
+```lua
+vim.api.nvim_create_autocmd('DiagnosticChanged', {
+  callback = function()
+    -- Update diagnostic display
+    local diag = vim.diagnostic.get(0)
+    print(string.format('%d diagnostics', #diag))
+  end
+})
+```
+
+## Complete Workflow Example
+
+Track all changes to Lua files:
+
+```lua
+local M = {}
+
+-- Track all Lua buffer changes
+function M.setup()
+  local augroup = vim.api.nvim_create_augroup('LuaTracker', {clear = true})
+  
+  vim.api.nvim_create_autocmd('FileType', {
+    group = augroup,
+    pattern = 'lua',
+    callback = function(args)
+      local buf = args.buf
+      
+      -- Attach to buffer
+      vim.api.nvim_buf_attach(buf, false, {
+        on_lines = function(_, buf, tick, first, last, new_last, byte_size)
+          if tick then
+            local filename = vim.api.nvim_buf_get_name(buf)
+            print(string.format('[%s] Lines %d-%d changed (%d bytes deleted)',
+              vim.fn.fnamemodify(filename, ':t'), first, last, byte_size))
+          end
+        end,
+        
+        on_changedtick = function(_, buf, tick)
+          print(string.format('Changedtick: %d', tick))
+        end,
+        
+        on_detach = function(_, buf)
+          print('Buffer detached: ' .. buf)
+        end
+      })
+      
+      print('Tracking Lua buffer: ' .. buf)
+    end
+  })
+  
+  -- Track saves
+  vim.api.nvim_create_autocmd('BufWritePost', {
+    group = augroup,
+    pattern = '*.lua',
+    callback = function(args)
+      local filename = vim.api.nvim_buf_get_name(args.buf)
+      print('Saved: ' .. vim.fn.fnamemodify(filename, ':t'))
+    end
+  })
+end
+
+return M
+```
+
+## RPC Error Events
+
+### nvim_error_event
+
+```lua
+nvim_error_event[type, msg]
+```
+
+<ResponseField name="type" type="integer">
+  Error type ID from `api_info().error_types`
+</ResponseField>
+
+<ResponseField name="msg" type="string">
+  Error message
+</ResponseField>
+
+Emitted when an async API request responds with an error.
+
+## Performance Considerations
+
+1. **Avoid high-frequency autocmds**: Events like `CursorMoved` fire very frequently
+2. **Use textlock-safe operations**: Buffer attachment callbacks cannot modify text
+3. **Debounce expensive operations**: Use timers to batch multiple rapid events
+4. **Detach when done**: Return `true` from Lua callbacks to detach
+
+```lua
+local timer = vim.loop.new_timer()
+local pending = false
+
+vim.api.nvim_create_autocmd('TextChanged', {
+  callback = function()
+    if not pending then
+      pending = true
+      timer:start(500, 0, vim.schedule_wrap(function()
+        -- Expensive operation here
+        print('Processing changes...')
+        pending = false
+      end))
+    end
+  end
+})
+```
+
+## See Also
+
+- [UI Events](/rpc-api/ui-events) - External UI rendering events
+- [Extmarks API](/rpc-api/extmarks) - Buffer annotations
+- [`:h autocmd-events`](https://neovim.io/doc/user/autocmd.html#autocmd-events) - Complete autocmd reference

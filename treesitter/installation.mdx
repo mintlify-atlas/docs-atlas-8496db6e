@@ -1,0 +1,315 @@
+---
+title: Installing Treesitter Parsers
+description: Guide to installing and managing Treesitter parsers in Neovim
+---
+
+## Installation Methods
+
+There are several ways to install Treesitter parsers in Neovim. Choose the method that best fits your workflow.
+
+### Using nvim-treesitter Plugin
+
+The most popular approach is using the [nvim-treesitter](https://github.com/nvim-treesitter/nvim-treesitter) plugin, which provides convenient commands for parser management.
+
+<Steps>
+
+<Step title="Install the Plugin">
+Add to your package manager configuration:
+
+<CodeGroup>
+
+```lua lazy.nvim
+{
+  'nvim-treesitter/nvim-treesitter',
+  build = ':TSUpdate',
+  config = function()
+    require('nvim-treesitter.configs').setup({
+      ensure_installed = { 'lua', 'vim', 'vimdoc', 'python', 'javascript' },
+      auto_install = true,
+      highlight = { enable = true },
+    })
+  end,
+}
+```
+
+```lua packer.nvim
+use {
+  'nvim-treesitter/nvim-treesitter',
+  run = ':TSUpdate',
+  config = function()
+    require('nvim-treesitter.configs').setup({
+      ensure_installed = { 'lua', 'vim', 'vimdoc', 'python', 'javascript' },
+      highlight = { enable = true },
+    })
+  end
+}
+```
+
+```vim vim-plug
+Plug 'nvim-treesitter/nvim-treesitter', {'do': ':TSUpdate'}
+```
+
+</CodeGroup>
+</Step>
+
+<Step title="Install Specific Parsers">
+Use the `:TSInstall` command:
+
+```vim
+:TSInstall python
+:TSInstall javascript typescript tsx
+```
+</Step>
+
+<Step title="Update Parsers">
+Keep your parsers up to date:
+
+```vim
+:TSUpdate
+:TSUpdate python  " Update specific parser
+```
+</Step>
+
+</Steps>
+
+### Manual Installation
+
+For more control, you can install parsers manually.
+
+<Steps>
+
+<Step title="Create Parser Directory">
+Create a directory for parsers in your Neovim config:
+
+```bash
+mkdir -p ~/.local/share/nvim/parser
+```
+</Step>
+
+<Step title="Download or Compile Parser">
+You can either download pre-compiled parsers or compile from source:
+
+<CodeGroup>
+
+```bash Download (example)
+cd ~/.local/share/nvim/parser
+curl -LO https://example.com/parser/python.so
+```
+
+```bash Compile from source
+git clone https://github.com/tree-sitter/tree-sitter-python
+cd tree-sitter-python
+gcc -o ~/.local/share/nvim/parser/python.so -shared src/parser.c -I./src -Os
+```
+
+</CodeGroup>
+</Step>
+
+<Step title="Load the Parser">
+Add parsers from custom paths in your config:
+
+```lua
+vim.treesitter.language.add('python', {
+  path = '/path/to/python.so'
+})
+```
+</Step>
+
+</Steps>
+
+## Loading Parsers
+
+### Automatic Loading
+
+By default, Neovim searches for parsers in the `parser/` directory of all paths in `runtimepath`:
+
+```lua
+-- Neovim automatically looks for: parser/{lang}.so
+local parser = vim.treesitter.get_parser(0, 'python')
+```
+
+### Custom Parser Paths
+
+Load a parser from a specific location:
+
+```lua
+-- Load from custom path
+vim.treesitter.language.add('python', {
+  path = '/opt/parsers/python.so'
+})
+
+-- Load with custom symbol name
+vim.treesitter.language.add('cpp', {
+  path = '/opt/parsers/cpp.so',
+  symbol_name = 'tree_sitter_cpp'
+})
+```
+
+### WASM Parsers
+
+<Note>
+WASM parser support requires Neovim to be built with `ENABLE_WASMTIME`.
+</Note>
+
+Load WebAssembly parsers:
+
+```lua
+vim.treesitter.language.add('python', {
+  path = '/path/to/python.wasm'
+})
+```
+
+## Registering Filetypes
+
+Associate parsers with specific filetypes:
+
+```lua
+-- Use 'xml' parser for 'svg' and 'xslt' filetypes
+vim.treesitter.language.register('xml', { 'svg', 'xslt' })
+
+-- Use 'bash' parser for shell scripts
+vim.treesitter.language.register('bash', 'sh')
+
+-- Multiple filetypes
+vim.treesitter.language.register('markdown', { 'md', 'markdown', 'mkd' })
+```
+
+## Verifying Installation
+
+### Check Available Parsers
+
+List all available parsers:
+
+```vim
+:echo vim.treesitter.language._complete()
+```
+
+### Check if Parser is Loaded
+
+Verify a specific parser:
+
+```lua
+local loaded, err = vim.treesitter.language.add('python')
+if loaded then
+  print('Python parser loaded successfully')
+else
+  print('Error loading parser: ' .. err)
+end
+```
+
+### Inspect Parser Details
+
+Get detailed information about a parser:
+
+```lua
+local info = vim.treesitter.language.inspect('python')
+print(vim.inspect(info))
+-- Shows: ABI version, state count, node types, field names
+```
+
+## Bundled Parsers
+
+Neovim includes parsers for these languages by default:
+
+<CardGroup cols={3}>
+
+<Card title="C" icon="c">
+Built-in C language support
+</Card>
+
+<Card title="Lua" icon="code">
+Native Lua parser
+</Card>
+
+<Card title="Markdown" icon="markdown">
+Markdown document parsing
+</Card>
+
+<Card title="Vimscript" icon="code">
+Vim script language
+</Card>
+
+<Card title="Vimdoc" icon="book">
+Vim documentation format
+</Card>
+
+<Card title="Query" icon="search">
+Treesitter query files
+</Card>
+
+</CardGroup>
+
+## Troubleshooting
+
+### Parser Not Found
+
+If you get a "No parser for language" error:
+
+1. Check that the parser file exists in a `parser/` directory on your `runtimepath`
+2. Verify the filename matches the language name (e.g., `parser/python.so`)
+3. Ensure the parser is lowercase on case-sensitive filesystems
+
+```lua
+-- Check runtimepath
+print(vim.inspect(vim.api.nvim_list_runtime_paths()))
+
+-- Look for parser files
+local parsers = vim.api.nvim_get_runtime_file('parser/*', true)
+print(vim.inspect(parsers))
+```
+
+### ABI Version Mismatch
+
+If a parser was compiled for a different ABI version:
+
+```lua
+print('Supported ABI:', vim.treesitter.language_version)
+print('Minimum ABI:', vim.treesitter.minimum_language_version)
+```
+
+Recompile or download a compatible parser version.
+
+### Parser Load Errors
+
+<Warning>
+Parser load errors often indicate missing dependencies or incompatible compilation.
+</Warning>
+
+Check for detailed error messages:
+
+```lua
+local ok, err = vim.treesitter.language.add('problematic_lang')
+if not ok then
+  print('Error: ' .. err)
+end
+```
+
+## Example Configuration
+
+Complete example for parser management:
+
+```lua init.lua
+-- Ensure parsers directory exists
+local parser_dir = vim.fn.stdpath('data') .. '/parser'
+vim.fn.mkdir(parser_dir, 'p')
+
+-- Register custom filetype mappings
+vim.treesitter.language.register('bash', 'sh')
+vim.treesitter.language.register('xml', { 'svg', 'xslt' })
+
+-- Conditionally enable features based on parser availability
+if vim.treesitter.language.add('markdown') then
+  vim.api.nvim_create_autocmd('FileType', {
+    pattern = 'markdown',
+    callback = function(args)
+      vim.treesitter.start(args.buf, 'markdown')
+    end
+  })
+end
+```
+
+## Next Steps
+
+<Card title="Quick Start Guide" icon="rocket" href="./quickstart">
+Learn how to configure and use Treesitter features
+</Card>

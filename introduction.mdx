@@ -1,0 +1,142 @@
+---
+title: Welcome to Neovim
+description: A hyperextensible Vim-based text editor
+---
+
+<img
+  className="block dark:hidden"
+  src="https://raw.githubusercontent.com/neovim/neovim.github.io/master/static/logos/neovim-logo-300x87.png"
+  alt="Neovim Logo"
+/>
+<img
+  className="hidden dark:block"
+  src="https://raw.githubusercontent.com/neovim/neovim.github.io/master/static/logos/neovim-logo-300x87.png"
+  alt="Neovim Logo"
+/>
+
+# Welcome to Neovim
+
+Neovim is a project that seeks to aggressively refactor [Vim](https://www.vim.org/) in order to:
+
+- Simplify maintenance and encourage contributions
+- Split the work between multiple developers
+- Enable advanced UIs without modifications to the core
+- Maximize extensibility
+
+Neovim is emphatically a fork of Vim, not a clone: compatibility with Vim (especially editor and Vimscript features) is maintained where possible, while pushing the boundaries of what a modern text editor can be.
+
+## Why Neovim?
+
+<CardGroup cols={2}>
+  <Card
+    title="Modern Architecture"
+    icon="building"
+  >
+    Built-in LSP client, tree-sitter integration, and async job control provide a foundation for modern development workflows.
+  </Card>
+  <Card
+    title="Extensible API"
+    icon="code"
+  >
+    First-class Lua API and RPC-based architecture allow plugins to be written in any language including C/C++, Python, Ruby, JavaScript, and more.
+  </Card>
+  <Card
+    title="Embedded Terminal"
+    icon="terminal"
+  >
+    Fully scriptable terminal emulator built directly into the editor with asynchronous job control.
+  </Card>
+  <Card
+    title="Vim Compatible"
+    icon="check"
+  >
+    Compatible with most Vim plugins, including Ruby and Python plugins. Existing Vim users can transition smoothly.
+  </Card>
+</CardGroup>
+
+## Key Features
+
+### Modern GUIs
+Neovim's decoupled UI architecture enables the creation of modern graphical interfaces while keeping the core editor focused and fast.
+
+### API Access from Any Language
+The msgpack-rpc API provides access from multiple programming languages:
+- **C/C++, C#** - Native performance
+- **Python, Ruby, Perl** - Traditional scripting languages  
+- **JavaScript/Node.js** - Modern web technologies
+- **Go, Rust** - Systems programming languages
+- **Java/Kotlin, Clojure, Elixir, Haskell, Julia, Lisp, Racket** - And many more
+
+### Built-in Language Server Protocol (LSP)
+"IDE" features in Nvim are provided by the built-in LSP client:
+- Code completion
+- Go-to-definition
+- Find references
+- Diagnostics and linting
+- Code actions and refactoring
+
+### Embedded Terminal Emulator
+A fully-featured terminal emulator that can be scripted and controlled from within the editor:
+```vim
+:terminal
+" Exit terminal mode with <C-\><C-n>
+```
+
+### Asynchronous Job Control
+Non-blocking job control allows plugins to run external processes without freezing the editor.
+
+### Shared Data (shada)
+Share marks, registers, and command-line history across multiple editor instances.
+
+### XDG Base Directory Support
+Follows modern standards for configuration file locations:
+- Config: `~/.config/nvim/`
+- Data: `~/.local/share/nvim/`
+- Cache: `~/.cache/nvim/`
+
+<Note>
+  For the complete list of features, see `:help nvim-features` and `:help news` for noteworthy changes in the latest version.
+</Note>
+
+## Get Started
+
+<CardGroup cols={2}>
+  <Card
+    title="Installation"
+    icon="download"
+    href="/installation"
+  >
+    Install Neovim on Windows, macOS, Linux, and BSD systems
+  </Card>
+  <Card
+    title="Quick Start"
+    icon="rocket"
+    href="/quickstart"
+  >
+    Get up and running with Neovim in 5 minutes
+  </Card>
+  <Card
+    title="Transitioning from Vim"
+    icon="right-left"
+    href="/transitioning-from-vim"
+  >
+    Guide for Vim users switching to Neovim
+  </Card>
+  <Card
+    title="Documentation"
+    icon="book"
+    href="https://neovim.io/doc/"
+  >
+    Complete reference documentation
+  </Card>
+</CardGroup>
+
+## Community
+
+- **Chat**: Join us on [Matrix](https://app.element.io/#/room/#neovim:matrix.org)
+- **GitHub**: [neovim/neovim](https://github.com/neovim/neovim)
+- **Plugins**: Discover [plugins and related projects](https://github.com/neovim/neovim/wiki/Related-projects)
+
+## License
+
+Neovim contributions since [b17d96](https://github.com/neovim/neovim/commit/b17d9691a24099c9210289f16afb1a498a89d803) are licensed under the Apache 2.0 license, except for contributions copied from Vim (identified by the `vim-patch` token).

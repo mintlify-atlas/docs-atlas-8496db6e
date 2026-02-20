@@ -1,0 +1,370 @@
+---
+title: Setting Options
+description: Configuring Neovim's behavior with vim.opt and vim.o
+---
+
+Options control Neovim's behavior and appearance. Lua provides several interfaces for setting options with different behaviors.
+
+## Option Interfaces
+
+Neovim provides multiple Lua interfaces for setting options:
+
+<CodeGroup>
+```lua vim.opt (Recommended)
+-- vim.opt provides a Lua-friendly interface with smart behavior
+vim.opt.number = true
+vim.opt.expandtab = true
+vim.opt.shiftwidth = 2
+vim.opt.clipboard = 'unnamedplus'
+
+-- Supports list/map operations
+vim.opt.shortmess:append('c')  -- Add to list
+vim.opt.wildignore:append({ '*.pyc', '*.o' })
+```
+
+```lua vim.o
+-- vim.o works like :set (global or local option behavior)
+vim.o.number = true
+vim.o.ignorecase = true
+vim.o.smartcase = true
+vim.o.scrolloff = 10
+```
+
+```lua vim.wo (Window) and vim.bo (Buffer)
+-- vim.wo sets window-local options
+vim.wo.number = true
+vim.wo.cursorline = true
+
+-- vim.bo sets buffer-local options
+vim.bo.expandtab = true
+vim.bo.shiftwidth = 4
+```
+</CodeGroup>
+
+## Common Options
+
+Based on Neovim's `example_init.lua`:
+
+### Display Options
+
+```lua
+-- Line numbers
+vim.opt.number = true              -- Show absolute line numbers
+vim.opt.relativenumber = true      -- Show relative line numbers
+
+-- Visual guides
+vim.opt.cursorline = true          -- Highlight current line
+vim.opt.colorcolumn = '80'         -- Show vertical line at column 80
+vim.opt.signcolumn = 'yes'         -- Always show sign column
+
+-- Whitespace visibility
+vim.opt.list = true                -- Show invisible characters
+vim.opt.listchars = {              -- Configure which characters to show
+  tab = '» ',
+  trail = '·',
+  nbsp = '␣',
+  extends = '❯',
+  precedes = '❮',
+}
+```
+
+### Editing Behavior
+
+```lua
+-- Indentation
+vim.opt.expandtab = true           -- Use spaces instead of tabs
+vim.opt.shiftwidth = 2             -- Number of spaces for each indentation
+vim.opt.tabstop = 2                -- Number of spaces a tab counts for
+vim.opt.softtabstop = 2            -- Number of spaces for <Tab> in insert mode
+vim.opt.autoindent = true          -- Copy indent from current line
+vim.opt.smartindent = true         -- Smart autoindenting
+
+-- Text wrapping
+vim.opt.wrap = false               -- Don't wrap lines
+vim.opt.linebreak = true           -- Wrap at word boundaries
+
+-- Scrolling
+vim.opt.scrolloff = 10             -- Min lines to keep above/below cursor
+vim.opt.sidescrolloff = 8          -- Min columns to keep left/right of cursor
+```
+
+### Search Settings
+
+```lua
+-- Case sensitivity
+vim.opt.ignorecase = true          -- Ignore case in search
+vim.opt.smartcase = true           -- Override ignorecase if search has uppercase
+
+-- Search behavior
+vim.opt.hlsearch = true            -- Highlight search matches
+vim.opt.incsearch = true           -- Show matches while typing
+vim.opt.inccommand = 'split'       -- Preview substitutions in split
+```
+
+### System Integration
+
+```lua
+-- Clipboard
+-- Schedule after UIEnter to avoid startup delay
+vim.api.nvim_create_autocmd('UIEnter', {
+  callback = function()
+    vim.opt.clipboard = 'unnamedplus'  -- Use system clipboard
+  end,
+})
+
+-- Mouse
+vim.opt.mouse = 'a'                -- Enable mouse in all modes
+
+-- Files and backups
+vim.opt.autowrite = true           -- Auto-save before commands like :next
+vim.opt.autoread = true            -- Auto-reload changed files
+vim.opt.confirm = true             -- Confirm before closing unsaved files
+vim.opt.backup = false             -- Don't create backup files
+vim.opt.writebackup = false        -- Don't create backup before overwriting
+vim.opt.swapfile = false           -- Don't use swapfile
+vim.opt.undofile = true            -- Enable persistent undo
+```
+
+## Option Types
+
+Options come in three types:
+
+<Steps>
+  <Step title="Boolean Options">
+    Can only be `true` or `false`:
+    ```lua
+    vim.opt.number = true
+    vim.opt.wrap = false
+
+    -- Toggle (read current value and flip it)
+    vim.opt.number = not vim.opt.number:get()
+    ```
+  </Step>
+
+  <Step title="Number Options">
+    Have numeric values:
+    ```lua
+    vim.opt.shiftwidth = 4
+    vim.opt.scrolloff = 8
+    vim.opt.timeoutlen = 300
+
+    -- Arithmetic operations
+    vim.opt.shiftwidth = vim.opt.shiftwidth:get() + 2
+    ```
+  </Step>
+
+  <Step title="String Options">
+    Can be strings or lists:
+    ```lua
+    -- Simple string
+    vim.opt.colorcolumn = '80'
+
+    -- Comma-separated list
+    vim.opt.clipboard = 'unnamedplus'
+
+    -- List operations
+    vim.opt.wildignore = { '*.o', '*.pyc' }
+    vim.opt.wildignore:append('*.class')
+    vim.opt.wildignore:remove('*.o')
+    ```
+  </Step>
+</Steps>
+
+## List and Map Operations
+
+`vim.opt` provides powerful methods for list-like options:
+
+```lua
+-- Append to list
+vim.opt.path:append('/usr/include')
+vim.opt.wildignore:append({ '*.pyc', '*.o' })
+
+-- Prepend to list
+vim.opt.path:prepend('.')
+
+-- Remove from list
+vim.opt.wildignore:remove('*.pyc')
+
+-- Get current value
+local current_path = vim.opt.path:get()
+```
+
+## Scope: Global, Local, and Global-Local
+
+Some options have different scopes:
+
+<CodeGroup>
+```lua Global Options
+-- Apply to all buffers/windows
+vim.o.ignorecase = true
+vim.o.smartcase = true
+vim.o.clipboard = 'unnamedplus'
+```
+
+```lua Buffer-Local Options
+-- Apply only to current buffer
+vim.bo.expandtab = true
+vim.bo.shiftwidth = 4
+vim.bo.filetype = 'python'
+
+-- Set for specific buffer
+vim.bo[bufnr].expandtab = true
+```
+
+```lua Window-Local Options
+-- Apply only to current window
+vim.wo.number = true
+vim.wo.cursorline = true
+vim.wo.foldmethod = 'indent'
+
+-- Set for specific window
+vim.wo[winnr].number = true
+```
+</CodeGroup>
+
+<Note>
+**Global-Local Options**
+
+Some options like `'makeprg'` have both global and local values. Use `:setlocal` (or `vim.bo`/`vim.wo`) to set only the local value, or `:set` (or `vim.o`) to set both.
+</Note>
+
+## Viewing Options
+
+<Steps>
+  <Step title="View single option">
+    ```vim
+    :set number?
+    :set shiftwidth?
+    ```
+    Or in Lua:
+    ```lua
+    :lua print(vim.opt.number:get())
+    :lua print(vim.o.shiftwidth)
+    ```
+  </Step>
+
+  <Step title="View all options">
+    ```vim
+    :set all          " All options
+    :set              " Changed options only
+    ```
+  </Step>
+
+  <Step title="Options window">
+    ```vim
+    :options
+    ```
+    Opens an interactive options browser.
+  </Step>
+
+  <Step title="Verbose option history">
+    ```vim
+    :verbose set shiftwidth?
+    ```
+    Shows where the option was last set.
+  </Step>
+</Steps>
+
+## Vimscript Syntax in Lua
+
+You can use Vimscript `:set` syntax from Lua:
+
+```lua
+vim.cmd('set number relativenumber')
+vim.cmd('set expandtab shiftwidth=2 tabstop=2')
+
+-- For multiple settings
+vim.cmd([[
+  set number
+  set relativenumber
+  set expandtab
+  set shiftwidth=2
+]])
+```
+
+## Environment Variables and Special Values
+
+Options support environment variable expansion:
+
+```lua
+-- Using $HOME
+vim.opt.path:append('$HOME/include')
+
+-- Using shell tilde
+vim.opt.backupdir = '~/.local/share/nvim/backup'
+```
+
+## Performance Considerations
+
+<Warning>
+**Defer Non-Critical Settings**
+
+Some options (like `clipboard`) can slow startup. Use `vim.schedule()` or `UIEnter` autocommand to defer them:
+
+```lua
+vim.api.nvim_create_autocmd('UIEnter', {
+  callback = function()
+    vim.opt.clipboard = 'unnamedplus'
+  end,
+})
+```
+</Warning>
+
+## Common Option Patterns
+
+### Python Development
+
+```lua
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = 'python',
+  callback = function()
+    vim.bo.expandtab = true
+    vim.bo.shiftwidth = 4
+    vim.bo.tabstop = 4
+    vim.bo.softtabstop = 4
+  end,
+})
+```
+
+### Web Development
+
+```lua
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = { 'javascript', 'typescript', 'html', 'css' },
+  callback = function()
+    vim.bo.expandtab = true
+    vim.bo.shiftwidth = 2
+    vim.bo.tabstop = 2
+  end,
+})
+```
+
+### Git Commit Messages
+
+```lua
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = 'gitcommit',
+  callback = function()
+    vim.wo.spell = true
+    vim.bo.textwidth = 72
+    vim.wo.colorcolumn = '73'
+  end,
+})
+```
+
+## Option Reference
+
+<Note>
+For complete option documentation, see:
+- `:help options` - Complete options list
+- `:help option-list` - Categorized options
+- `:help 'optionname'` - Specific option help (e.g., `:help 'number'`)
+- `:help vim.opt` - Lua option interface
+</Note>
+
+## See Also
+
+- [init.lua Configuration](/configuration/init-lua) - Configuration file setup
+- [Autocommands](/configuration/autocommands) - Setting options automatically
+- `:help options.txt` - Comprehensive option documentation
+- `:help lua-vim-options` - Lua option interface details

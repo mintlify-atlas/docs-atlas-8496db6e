@@ -1,0 +1,493 @@
+---
+title: "vim.lsp"
+description: "LSP client/framework for Neovim"
+---
+
+Nvim supports the Language Server Protocol (LSP), which means it acts as a client to LSP servers and includes a Lua framework `vim.lsp` for building enhanced LSP tools.
+
+<Note>
+  LSP facilitates features like go-to-definition, find references, hover, completion, rename, format, and refactor using semantic whole-project analysis.
+</Note>
+
+## Quick Start
+
+### 1. Define a Config
+
+Define a new LSP configuration:
+
+```lua
+vim.lsp.config['lua_ls'] = {
+  -- Command to start the server
+  cmd = { 'lua-language-server' },
+  
+  -- Filetypes to attach to
+  filetypes = { 'lua' },
+  
+  -- Root directory markers
+  root_markers = { { '.luarc.json', '.luarc.jsonc' }, '.git' },
+  
+  -- Server-specific settings
+  settings = {
+    Lua = {
+      runtime = {
+        version = 'LuaJIT',
+      }
+    }
+  }
+}
+```
+
+### 2. Enable the Config
+
+```lua
+vim.lsp.enable('lua_ls')
+```
+
+### 3. Verify Connection
+
+```vim
+:checkhealth vim.lsp
+```
+
+## Core Functions
+
+### vim.lsp.config()
+
+Sets the default configuration for an LSP client.
+
+<ParamField path="name" type="string" required>
+  Name of the LSP configuration (use `'*'` for global settings)
+</ParamField>
+
+<ParamField path="cfg" type="vim.lsp.Config" required>
+  Configuration table with the following fields:
+  
+  <ParamField path="cmd" type="string[] | function">
+    Command to start the language server
+  </ParamField>
+  
+  <ParamField path="filetypes" type="string[]">
+    Filetypes the client will attach to
+  </ParamField>
+  
+  <ParamField path="root_markers" type="(string | string[])[]">
+    Filenames used to determine workspace root
+  </ParamField>
+  
+  <ParamField path="root_dir" type="string | function">
+    Directory where LSP server bases its workspace
+  </ParamField>
+  
+  <ParamField path="capabilities" type="table">
+    LSP client capabilities
+  </ParamField>
+</ParamField>
+
+**Example - Global Configuration:**
+
+```lua
+vim.lsp.config('*', {
+  root_markers = { '.git', '.hg' },
+})
+```
+
+**Example - Server-Specific Configuration:**
+
+```lua
+vim.lsp.config('clangd', {
+  cmd = {
+    'clangd',
+    '--clang-tidy',
+    '--background-index',
+  },
+  root_markers = { '.clangd', 'compile_commands.json' },
+  filetypes = { 'c', 'cpp' },
+})
+```
+
+### vim.lsp.enable()
+
+Auto-activates LSP in each buffer based on configuration.
+
+<ParamField path="name" type="string | string[]" required>
+  Name(s) of client(s) to enable
+</ParamField>
+
+<ParamField path="enable" type="boolean" default="true">
+  If `false`, disables auto-activation and stops related clients
+</ParamField>
+
+```lua
+-- Enable single server
+vim.lsp.enable('clangd')
+
+-- Enable multiple servers
+vim.lsp.enable({'lua_ls', 'pyright'})
+
+-- Disable a server
+vim.lsp.enable('clangd', false)
+```
+
+**Dynamic Activation Example:**
+
+```lua
+vim.lsp.config('lua_ls', {
+  root_dir = function(bufnr, on_dir)
+    if not vim.fn.bufname(bufnr):match('%.txt$') then
+      on_dir(vim.fn.getcwd())
+    end
+  end
+})
+```
+
+### vim.lsp.start()
+
+Creates a new LSP client or reuses an existing one.
+
+<ParamField path="config" type="vim.lsp.ClientConfig" required>
+  Configuration for the server
+</ParamField>
+
+<ParamField path="opts" type="table">
+  Optional parameters:
+  
+  <ParamField path="bufnr" type="integer" default="0">
+    Buffer to attach to
+  </ParamField>
+  
+  <ParamField path="reuse_client" type="function">
+    Function to determine if client should be reused
+  </ParamField>
+</ParamField>
+
+<ResponseField name="client_id" type="integer">
+  ID of the LSP client
+</ResponseField>
+
+```lua
+vim.lsp.start({
+  name = 'my-server-name',
+  cmd = {'name-of-language-server-executable'},
+  root_dir = vim.fs.root(0, {'pyproject.toml', 'setup.py'}),
+})
+```
+
+### vim.lsp.get_clients()
+
+Get active LSP clients.
+
+<ParamField path="filter" type="table">
+  Key-value pairs to filter clients:
+  
+  <ParamField path="id" type="integer">
+    Only return clients with given ID
+  </ParamField>
+  
+  <ParamField path="bufnr" type="integer">
+    Only return clients attached to this buffer
+  </ParamField>
+  
+  <ParamField path="name" type="string">
+    Only return clients with given name
+  </ParamField>
+  
+  <ParamField path="method" type="string">
+    Only return clients supporting given method
+  </ParamField>
+</ParamField>
+
+<ResponseField name="clients" type="vim.lsp.Client[]">
+  List of LSP client objects
+</ResponseField>
+
+```lua
+-- Get all clients
+local clients = vim.lsp.get_clients()
+
+-- Get clients for current buffer
+local buf_clients = vim.lsp.get_clients({ bufnr = 0 })
+
+-- Get client by name
+local lua_clients = vim.lsp.get_clients({ name = 'lua_ls' })
+```
+
+### vim.lsp.get_client_by_id()
+
+Gets a client by its ID.
+
+<ParamField path="client_id" type="integer" required>
+  Client ID
+</ParamField>
+
+<ResponseField name="client" type="vim.lsp.Client | nil">
+  Client object or nil if not found
+</ResponseField>
+
+```lua
+local client = vim.lsp.get_client_by_id(1)
+if client then
+  print(client.name)
+end
+```
+
+## Buffer Operations
+
+### vim.lsp.buf_attach_client()
+
+Attaches a client to a buffer.
+
+<ParamField path="bufnr" type="integer" required>
+  Buffer handle (0 for current)
+</ParamField>
+
+<ParamField path="client_id" type="integer" required>
+  Client ID
+</ParamField>
+
+<ResponseField name="success" type="boolean">
+  True if attached successfully
+</ResponseField>
+
+### vim.lsp.buf_detach_client()
+
+Detaches a client from a buffer.
+
+<ParamField path="bufnr" type="integer" required>
+  Buffer handle (0 for current)
+</ParamField>
+
+<ParamField path="client_id" type="integer" required>
+  Client ID
+</ParamField>
+
+### vim.lsp.buf_request_all()
+
+Sends an async request to all active clients.
+
+<ParamField path="bufnr" type="integer" required>
+  Buffer handle (0 for current)
+</ParamField>
+
+<ParamField path="method" type="string" required>
+  LSP method name
+</ParamField>
+
+<ParamField path="params" type="table | function">
+  Parameters to send to server
+</ParamField>
+
+<ParamField path="handler" type="function" required>
+  Callback function with signature `function(results, ctx, config)`
+</ParamField>
+
+```lua
+vim.lsp.buf_request_all(0, 'textDocument/definition', params, function(results)
+  for client_id, result in pairs(results) do
+    if result.result then
+      print('Got definition from client', client_id)
+    end
+  end
+end)
+```
+
+### vim.lsp.buf_request_sync()
+
+Sends a synchronous request to all servers.
+
+<ParamField path="bufnr" type="integer" required>
+  Buffer handle (0 for current)
+</ParamField>
+
+<ParamField path="method" type="string" required>
+  LSP method name
+</ParamField>
+
+<ParamField path="params" type="table | function">
+  Parameters to send to server
+</ParamField>
+
+<ParamField path="timeout_ms" type="integer" default="1000">
+  Maximum wait time in milliseconds
+</ParamField>
+
+<ResponseField name="result" type="table">
+  Map of client_id to request result
+</ResponseField>
+
+<ResponseField name="err" type="string">
+  Error message if timeout or failure
+</ResponseField>
+
+```lua
+local results, err = vim.lsp.buf_request_sync(
+  0,
+  'textDocument/formatting',
+  params,
+  2000
+)
+```
+
+## Utility Functions
+
+### vim.lsp.status()
+
+Consumes latest progress messages from all clients.
+
+<ResponseField name="status" type="string">
+  Formatted progress message string
+</ResponseField>
+
+```lua
+local status = vim.lsp.status()
+if status ~= '' then
+  print('LSP:', status)
+end
+```
+
+### vim.lsp.omnifunc()
+
+Implements 'omnifunc' compatible LSP completion.
+
+```lua
+vim.bo.omnifunc = 'v:lua.vim.lsp.omnifunc'
+```
+
+### vim.lsp.formatexpr()
+
+Provides interface for 'formatexpr' formatting.
+
+<ParamField path="opts" type="table">
+  <ParamField path="timeout_ms" type="integer" default="500">
+    Timeout for formatting request
+  </ParamField>
+</ParamField>
+
+```lua
+vim.bo.formatexpr = 'v:lua.vim.lsp.formatexpr()'
+```
+
+### vim.lsp.tagfunc()
+
+Provides interface for 'tagfunc' tag navigation.
+
+```lua
+vim.bo.tagfunc = 'v:lua.vim.lsp.tagfunc'
+```
+
+### vim.lsp.foldexpr()
+
+Provides interface for 'foldexpr' code folding.
+
+```lua
+vim.o.foldmethod = 'expr'
+vim.o.foldexpr = 'v:lua.vim.lsp.foldexpr()'
+```
+
+## LspAttach Event
+
+The `LspAttach` autocmd event fires when an LSP client attaches to a buffer.
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    local bufnr = args.buf
+    
+    -- Set buffer options
+    if client:supports_method('textDocument/formatting') then
+      vim.bo[bufnr].formatexpr = 'v:lua.vim.lsp.formatexpr()'
+    end
+    
+    -- Set keymaps
+    vim.keymap.set('n', 'gd', vim.lsp.buf.definition, { buffer = bufnr })
+    vim.keymap.set('n', 'K', vim.lsp.buf.hover, { buffer = bufnr })
+  end
+})
+```
+
+## Practical Examples
+
+### Auto-Format on Save
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    
+    if client:supports_method('textDocument/formatting') then
+      vim.api.nvim_create_autocmd('BufWritePre', {
+        buffer = args.buf,
+        callback = function()
+          vim.lsp.buf.format({ 
+            bufnr = args.buf, 
+            id = client.id,
+            timeout_ms = 1000 
+          })
+        end,
+      })
+    end
+  end,
+})
+```
+
+### Enable Completion
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    
+    if client:supports_method('textDocument/completion') then
+      vim.lsp.completion.enable(true, client.id, args.buf, {
+        autotrigger = true
+      })
+    end
+  end,
+})
+```
+
+### Multiple Servers Configuration
+
+```lua
+-- Global settings for all servers
+vim.lsp.config('*', {
+  capabilities = {
+    textDocument = {
+      semanticTokens = {
+        multilineTokenSupport = true,
+      }
+    }
+  },
+  root_markers = { '.git' },
+})
+
+-- Python LSP
+vim.lsp.config('pyright', {
+  cmd = { 'pyright-langserver', '--stdio' },
+  filetypes = { 'python' },
+  root_markers = { 'pyproject.toml', 'setup.py', 'requirements.txt' },
+  settings = {
+    python = {
+      analysis = {
+        typeCheckingMode = 'basic',
+      }
+    }
+  }
+})
+
+-- TypeScript LSP
+vim.lsp.config('tsserver', {
+  cmd = { 'typescript-language-server', '--stdio' },
+  filetypes = { 'typescript', 'javascript' },
+  root_markers = { 'package.json', 'tsconfig.json' },
+})
+
+-- Enable all configured servers
+vim.lsp.enable({ 'pyright', 'tsserver' })
+```
+
+## See Also
+
+- [vim.lsp.buf](/lua-api/vim-lsp-buf) - Buffer-specific LSP operations
+- [vim.diagnostic](/lua-api/vim-diagnostic) - Diagnostic handling
+- [LspAttach Event](https://neovim.io/doc/user/lsp.html#LspAttach) - Attach event documentation

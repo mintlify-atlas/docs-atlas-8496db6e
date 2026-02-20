@@ -1,0 +1,392 @@
+---
+title: vim.secure
+description: Security utilities for safely loading untrusted files
+---
+
+## Overview
+
+`vim.secure` provides utilities for safely handling untrusted files with a trust database. It prompts users before loading potentially dangerous configuration files and maintains a persistent record of trusted files.
+
+<Warning>
+**Security Note**: Always review files before trusting them. The trust system is based on file contents (SHA256 hash for files, name for directories), so modifications to a trusted file will trigger a new prompt.
+</Warning>
+
+## Core Functions
+
+### vim.secure.read()
+
+Safely read a file with user confirmation.
+
+<ParamField path="path" type="string" required>
+  Path to file or directory to read
+</ParamField>
+
+<ResponseField name="return" type="string | boolean | nil">
+  - **File**: File contents if trusted
+  - **Directory**: `true` if directory is trusted  
+  - **Untrusted/denied**: `nil`
+</ResponseField>
+
+```lua Example: Safe exrc loading
+local exrc_path = '.nvimrc'
+local contents = vim.secure.read(exrc_path)
+
+if contents then
+  -- File is trusted, safe to execute
+  vim.cmd(contents)
+else
+  print('File was not trusted or does not exist')
+end
+```
+
+<CodeGroup>
+```lua Read configuration file
+local config = vim.secure.read('project.lua')
+if config then
+  loadstring(config)()
+end
+```
+
+```lua Check directory trust
+local is_trusted = vim.secure.read('/path/to/project')
+if is_trusted then
+  print('Project directory is trusted')
+end
+```
+</CodeGroup>
+
+### Trust Prompts
+
+When an untrusted file is encountered, users see:
+
+```
+exrc: Found untrusted code. To enable it, choose (v)iew then run `:trust`:
+/path/to/file.lua
+
+[i]gnore, [v]iew, [d]eny
+```
+
+**Options:**
+- **Ignore**: Skip this time (file remains untrusted)
+- **View**: Open file in read-only buffer to inspect
+- **Deny**: Permanently deny the file (adds to trust database with `!` marker)
+
+For directories:
+```
+exrc: Found untrusted code. DIRECTORY trust is decided only by name, not contents:
+/path/to/project
+
+[i]gnore, [v]iew, [d]eny, [a]llow
+```
+
+- **Allow**: Trust the directory by name (non-recursive)
+
+### vim.secure.trust()
+
+Manually manage the trust database.
+
+<ParamField path="opts" type="table" required>
+  Options:
+  - `action` (string): One of `'allow'`, `'deny'`, `'remove'`
+  - `path` (string): File path (mutually exclusive with `bufnr`)
+  - `bufnr` (number): Buffer number (mutually exclusive with `path`)
+</ParamField>
+
+<ResponseField name="return" type="boolean, string">
+  - **Success**: `true, full_path`
+  - **Failure**: `false, error_message`
+</ResponseField>
+
+<CodeGroup>
+```lua Allow current buffer
+local ok, result = vim.secure.trust({
+  action = 'allow',
+  bufnr = 0  -- current buffer
+})
+
+if ok then
+  print('Trusted:', result)
+else
+  print('Error:', result)
+end
+```
+
+```lua Deny specific file
+vim.secure.trust({
+  action = 'deny',
+  path = '/path/to/untrusted.lua'
+})
+```
+
+```lua Remove from database
+vim.secure.trust({
+  action = 'remove',
+  path = '/path/to/file.lua'
+})
+```
+</CodeGroup>
+
+## Trust Database
+
+### Location
+
+The trust database is stored at:
+```
+$XDG_STATE_HOME/nvim/trust
+```
+
+Default locations:
+- **Linux/macOS**: `~/.local/state/nvim/trust`
+- **Windows**: `~/AppData/Local/nvim-data/trust`
+
+### Format
+
+Each line contains a hash and file path:
+```
+sha256_hash /absolute/path/to/file.lua
+directory /absolute/path/to/project
+! /absolute/path/to/denied/file.lua
+```
+
+- **SHA256 hash**: For files (based on contents)
+- **`directory`**: For directories (based on name only)
+- **`!`**: Denied files
+
+### How Hashing Works
+
+```lua File hash calculation
+-- For files, content is hashed:
+local content = io.open(file, 'rb'):read('*a')
+local hash = vim.fn.sha256(content)
+
+-- For directories, no hash (trust by name):
+local hash = 'directory'
+```
+
+## The :trust Command
+
+Nvim provides the `:trust` ex-command:
+
+```vim
+:trust       " Trust current buffer
+:trust deny  " Deny current buffer  
+:trust remove " Remove current buffer from database
+```
+
+This is implemented using `vim.secure.trust()`:
+
+```lua Implementation example
+vim.api.nvim_create_user_command('Trust', function(opts)
+  local action = opts.args ~= '' and opts.args or 'allow'
+  vim.secure.trust({ action = action, bufnr = 0 })
+end, {
+  nargs = '?',
+  complete = function()
+    return { 'allow', 'deny', 'remove' }
+  end
+})
+```
+
+## Use Cases
+
+### Project-Local Configuration
+
+```lua Load .nvim.lua from project root
+local root = vim.fs.root(0, '.git')
+if root then
+  local config_file = vim.fs.joinpath(root, '.nvim.lua')
+  local config = vim.secure.read(config_file)
+  if config then
+    local chunk, err = loadstring(config)
+    if chunk then
+      chunk()
+    else
+      vim.notify('Config error: ' .. err, vim.log.levels.ERROR)
+    end
+  end
+end
+```
+
+### Safe Plugin Loading
+
+```lua Load third-party snippets
+local snippets_file = vim.fn.expand('~/Downloads/snippets.lua')
+local snippets = vim.secure.read(snippets_file)
+
+if snippets then
+  -- Only loads if user confirmed trust
+  vim.cmd.luafile(snippets_file)
+end
+```
+
+### Trust Management UI
+
+```lua List all trusted files
+local trust_file = vim.fn.stdpath('state') .. '/trust'
+local f = io.open(trust_file, 'r')
+
+if f then
+  local trusted_files = {}
+  for line in f:lines() do
+    local hash, path = line:match('^(%S+) (.+)$')
+    if hash and path then
+      table.insert(trusted_files, {
+        path = path,
+        status = hash == '!' and 'denied' or 'trusted'
+      })
+    end
+  end
+  f:close()
+  
+  vim.print(trusted_files)
+end
+```
+
+## Security Best Practices
+
+### 1. Review Before Trust
+
+Always inspect files before trusting:
+
+```lua
+-- When prompted, choose [v]iew to inspect
+-- Or manually open before trusting:
+vim.cmd('split ' .. file_path)
+```
+
+### 2. Use with exrc
+
+Combine with 'exrc' option for project-specific settings:
+
+```lua init.lua
+vim.o.exrc = true  -- Enable .nvimrc, .nvim.lua, .exrc
+
+-- Nvim automatically uses vim.secure for exrc files
+```
+
+### 3. Directory Trust Caveat
+
+<Warning>
+Directory trust is based on **name only**, not contents. A trusted directory can have its contents changed without re-prompting.
+</Warning>
+
+```lua
+-- Directory trust is non-recursive
+vim.secure.read('/trusted/project')      -- trusted
+vim.secure.read('/trusted/project/sub')  -- prompts again
+```
+
+### 4. Handle Moved Files
+
+```lua
+-- File moved or symlink changed?
+-- Trust is based on resolved absolute path
+local real_path = vim.uv.fs_realpath(path)
+local contents = vim.secure.read(real_path)
+```
+
+### 5. Audit Trust Database
+
+Periodically review trusted files:
+
+```bash
+cat "$XDG_STATE_HOME/nvim/trust"
+```
+
+## Error Handling
+
+```lua Robust trust checking
+local function load_config_safely(path)
+  -- Check if file exists
+  if vim.fn.filereadable(path) == 0 then
+    return false, 'File not found'
+  end
+  
+  -- Try to read securely
+  local contents = vim.secure.read(path)
+  if not contents then
+    return false, 'File not trusted or denied'
+  end
+  
+  -- Try to load
+  local chunk, err = loadstring(contents)
+  if not chunk then
+    return false, 'Syntax error: ' .. err
+  end
+  
+  -- Execute in protected call
+  local ok, result = pcall(chunk)
+  if not ok then
+    return false, 'Runtime error: ' .. result
+  end
+  
+  return true, result
+end
+
+local ok, result = load_config_safely('.project.lua')
+if not ok then
+  vim.notify('Config load failed: ' .. result, vim.log.levels.WARN)
+end
+```
+
+## Integration Examples
+
+### With vim.fs.root()
+
+```lua Find and load project config
+local function load_project_config()
+  local root = vim.fs.root(0, { '.git', 'package.json' })
+  if not root then
+    return
+  end
+  
+  local config_file = vim.fs.joinpath(root, '.nvim.lua')
+  local config = vim.secure.read(config_file)
+  
+  if config then
+    loadstring(config)()
+    vim.notify('Loaded project config from ' .. root)
+  end
+end
+
+vim.api.nvim_create_autocmd('VimEnter', {
+  callback = load_project_config,
+})
+```
+
+### With Plugin Manager
+
+```lua Safe plugin specification loading
+local function load_local_plugins()
+  local spec_file = vim.fs.joinpath(
+    vim.fn.stdpath('config'),
+    'local-plugins.lua'
+  )
+  
+  local spec = vim.secure.read(spec_file)
+  if spec then
+    return loadstring('return ' .. spec)()
+  end
+  return {}
+end
+```
+
+## Limitations
+
+1. **No automatic re-check**: If a trusted file is modified, it must be re-trusted
+2. **No fine-grained permissions**: Files are either fully trusted or denied
+3. **No sandboxing**: Trusted code runs with full Nvim privileges
+4. **Cross-platform paths**: Trust is based on normalized absolute paths
+
+## Related Topics
+
+- **'exrc' option** - Automatically load local config files
+- **'secure' option** - Deprecated in favor of vim.secure
+- [vim.fs](/lua-api/vim-fs) - Filesystem utilities
+- [:trust command](https://neovim.io/doc/user/repeat.html#:trust) - Manual trust management
+
+## See Also
+
+- [Nvim security documentation](https://neovim.io/doc/user/options.html#'exrc')
+- [SHA256 hashing](https://en.wikipedia.org/wiki/SHA-2)
+- [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/basedir-spec-latest.html)

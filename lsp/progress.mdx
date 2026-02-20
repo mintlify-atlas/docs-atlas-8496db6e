@@ -1,0 +1,345 @@
+---
+title: Progress Reporting
+description: Monitor and display LSP server progress notifications in Neovim
+---
+
+LSP servers can send progress notifications to report long-running operations like indexing, analysis, or compilation. Neovim's LSP client provides multiple ways to monitor and display this progress.
+
+## Progress Ring Buffer
+
+Each LSP client maintains a ring buffer containing recent progress messages:
+
+```lua
+local client = vim.lsp.get_clients()[1]
+
+-- Progress is a ring buffer (vim.ringbuf) with 50 entries
+for _, progress_msg in ipairs(client.progress:peek()) do
+  print(vim.inspect(progress_msg))
+end
+```
+
+### Progress Message Structure
+
+Progress messages follow the LSP specification format:
+
+```lua
+{
+  token = 'unique-progress-id',  -- string or integer
+  value = {
+    kind = 'begin',  -- 'begin', 'report', or 'end'
+    title = 'Indexing',
+    message = 'Processing files...',
+    percentage = 45,  -- optional, 0-100
+    cancellable = true,  -- optional
+  }
+}
+```
+
+## Using vim.lsp.status()
+
+Get an aggregate status string from all active clients:
+
+```lua
+local status = vim.lsp.status()
+print(status)  -- "Indexing (45%) Processing files..."
+```
+
+This is useful for statusline integration:
+
+```lua
+-- In your statusline configuration
+function _G.lsp_progress()
+  return vim.lsp.status()
+end
+
+vim.o.statusline = '%{%v:lua.lsp_progress()%} %f %m'
+```
+
+## LspProgress Event
+
+The `LspProgress` autocmd event fires whenever a progress notification is received:
+
+<CodeGroup>
+```lua Statusline Update
+vim.api.nvim_create_autocmd('LspProgress', {
+  callback = function()
+    -- Redraw statusline to show updated progress
+    vim.cmd('redrawstatus')
+  end,
+})
+```
+
+```lua Custom Notification
+vim.api.nvim_create_autocmd('LspProgress', {
+  callback = function(args)
+    local client_id = args.data.client_id
+    local params = args.data.params
+    local value = params.value
+    
+    if value.kind == 'end' then
+      vim.notify(
+        string.format('%s: %s', value.title, 'Complete'),
+        vim.log.levels.INFO
+      )
+    end
+  end,
+})
+```
+
+```lua Progress Bar
+vim.api.nvim_create_autocmd('LspProgress', {
+  callback = function(ev)
+    local value = ev.data.params.value
+    
+    -- Use native progress message
+    vim.api.nvim_echo({ { value.message or value.title } }, false, {
+      id = 'lsp',
+      kind = 'progress',
+      title = value.title,
+      status = value.kind ~= 'end' and 'running' or 'success',
+      percent = value.percentage,
+    })
+  end,
+})
+```
+</CodeGroup>
+
+## Work Done Progress Lifecycle
+
+<Steps>
+  <Step title="Begin">
+    Server sends initial progress notification:
+    ```lua
+    {
+      token = 'indexing-123',
+      value = {
+        kind = 'begin',
+        title = 'Indexing',
+        message = 'Starting...',
+        percentage = 0,
+      }
+    }
+    ```
+    The `LspProgress` event pattern will be `'begin'`.
+  </Step>
+
+  <Step title="Report">
+    Server sends updates during the operation:
+    ```lua
+    {
+      token = 'indexing-123',
+      value = {
+        kind = 'report',
+        title = 'Indexing',  -- inherited from begin
+        message = 'Processing src/...',
+        percentage = 45,
+      }
+    }
+    ```
+    The `LspProgress` event pattern will be `'report'`.
+  </Step>
+
+  <Step title="End">
+    Server completes the operation:
+    ```lua
+    {
+      token = 'indexing-123',
+      value = {
+        kind = 'end',
+        title = 'Indexing',  -- inherited from begin
+        message = 'Finished',
+      }
+    }
+    ```
+    The `LspProgress` event pattern will be `'end'`.
+  </Step>
+</Steps>
+
+## Pending Progress Tracking
+
+Track ongoing progress operations using the `pending` field:
+
+```lua
+local client = vim.lsp.get_clients({ name = 'rust_analyzer' })[1]
+
+-- pending is a table: token -> title
+for token, title in pairs(client.progress.pending) do
+  print(string.format('Token %s: %s', token, title))
+end
+```
+
+## Pattern Matching
+
+Filter progress events by their lifecycle stage:
+
+<CodeGroup>
+```lua Begin Events Only
+vim.api.nvim_create_autocmd('LspProgress', {
+  pattern = 'begin',
+  callback = function(args)
+    local value = args.data.params.value
+    vim.notify('Started: ' .. value.title)
+  end,
+})
+```
+
+```lua End Events Only
+vim.api.nvim_create_autocmd('LspProgress', {
+  pattern = 'end',
+  callback = function(args)
+    local value = args.data.params.value
+    vim.notify('Completed: ' .. value.title, vim.log.levels.INFO)
+  end,
+})
+```
+
+```lua Report Events
+vim.api.nvim_create_autocmd('LspProgress', {
+  pattern = 'report',
+  callback = function(args)
+    local value = args.data.params.value
+    if value.percentage then
+      print(string.format('%s: %d%%', value.title, value.percentage))
+    end
+  end,
+})
+```
+</CodeGroup>
+
+## Complete Progress Display Example
+
+Create a comprehensive progress tracker:
+
+```lua
+local progress_state = {}
+
+vim.api.nvim_create_autocmd('LspProgress', {
+  callback = function(args)
+    local client_id = args.data.client_id
+    local params = args.data.params
+    local token = params.token
+    local value = params.value
+    
+    -- Update state
+    if value.kind == 'begin' then
+      progress_state[token] = {
+        title = value.title,
+        message = value.message or '',
+        percentage = value.percentage or 0,
+      }
+    elseif value.kind == 'report' then
+      if progress_state[token] then
+        progress_state[token].message = value.message or progress_state[token].message
+        progress_state[token].percentage = value.percentage or progress_state[token].percentage
+      end
+    elseif value.kind == 'end' then
+      progress_state[token] = nil
+    end
+    
+    -- Redraw statusline
+    vim.cmd('redrawstatus')
+  end,
+})
+
+-- Statusline function
+function _G.custom_lsp_progress()
+  local items = {}
+  for _, state in pairs(progress_state) do
+    local text = state.title
+    if state.percentage > 0 then
+      text = string.format('%s (%d%%)', text, state.percentage)
+    end
+    if state.message ~= '' then
+      text = text .. ': ' .. state.message
+    end
+    table.insert(items, text)
+  end
+  return table.concat(items, ' | ')
+end
+```
+
+<Note>
+  Progress messages are automatically added to the ring buffer and made available through `vim.lsp.status()`.
+</Note>
+
+## Debugging Progress
+
+View all progress messages from a client:
+
+```lua
+local client = vim.lsp.get_clients({ name = 'rust_analyzer' })[1]
+
+if client then
+  -- View ring buffer contents
+  local messages = client.progress:peek()
+  print(vim.inspect(messages))
+  
+  -- Check pending operations
+  print('Pending operations:', vim.inspect(client.progress.pending))
+end
+```
+
+## Legacy Messages Field
+
+The `client.messages` field is deprecated but still available:
+
+```lua
+local client = vim.lsp.get_clients()[1]
+
+-- Deprecated: use client.progress instead
+local old_progress = client.messages.progress
+```
+
+<Warning>
+  The `client.messages` field is deprecated and will be removed. Use `client.progress` instead.
+</Warning>
+
+## Terminal Progress Bars
+
+Display native progress bars in supporting terminals using OSC 9;4 sequences:
+
+```lua
+vim.api.nvim_create_autocmd('LspProgress', {
+  callback = function(ev)
+    local value = ev.data.params.value
+    vim.api.nvim_echo({ { value.message or 'done' } }, false, {
+      id = 'lsp',
+      kind = 'progress',
+      title = value.title,
+      status = value.kind ~= 'end' and 'running' or 'success',
+      percent = value.percentage,
+    })
+  end,
+})
+```
+
+See the [terminal progress documentation](https://github.com/MicrosoftDocs/terminal/blob/main/TerminalDocs/tutorials/progress-bar-sequences.md) for details.
+
+## Cancelling Progress
+
+Some servers support cancelling long-running operations:
+
+```lua
+vim.api.nvim_create_autocmd('LspProgress', {
+  callback = function(args)
+    local value = args.data.params.value
+    local token = args.data.params.token
+    
+    if value.cancellable and value.kind == 'begin' then
+      -- Offer user the option to cancel
+      vim.notify(
+        string.format('Press <C-c> to cancel %s', value.title),
+        vim.log.levels.INFO
+      )
+      
+      -- Note: Actual cancellation requires server support
+      -- and is implementation-specific
+    end
+  end,
+})
+```
+
+## Related
+
+- [Custom Servers](/lsp/custom-servers) - Configure custom language servers
+- [Code Lens](/lsp/codelens) - Display actionable code insights

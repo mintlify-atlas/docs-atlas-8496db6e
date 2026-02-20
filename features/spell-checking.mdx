@@ -1,0 +1,370 @@
+---
+title: Spell Checking
+description: Use Neovim's built-in spell checker to catch typos and spelling errors in your text and code
+---
+
+Neovim includes a powerful on-the-fly spell checker that can check words in multiple languages simultaneously.
+
+## Quick Start
+
+Enable spell checking for US English:
+
+```vim
+:setlocal spell spelllang=en_us
+```
+
+<Note>
+Neovim only checks words for spelling, not grammar.
+</Note>
+
+## Spell Check Highlighting
+
+Misspelled words are highlighted with these groups:
+
+| Highlight Group | Meaning | Example |
+|----------------|---------|----------|
+| `SpellBad` | Word not recognized | `recieve` |
+| `SpellCap` | Word not capitalized | `john` (should be `John`) |
+| `SpellRare` | Rare word | `bibliopole` |
+| `SpellLocal` | Wrong spelling for region | `colour` (in US English) |
+
+## Navigating Spelling Errors
+
+<Tabs>
+  <Tab title="Basic Navigation">
+    ```vim
+    ]s      " Jump to next misspelled word
+    [s      " Jump to previous misspelled word
+    ]S      " Jump to next bad word (skip rare/regional)
+    [S      " Jump to previous bad word
+    ```
+  </Tab>
+  
+  <Tab title="Rare Words">
+    ```vim
+    ]r      " Jump to next rare word
+    [r      " Jump to previous rare word
+    ```
+  </Tab>
+</Tabs>
+
+<Tip>
+Add a count before the motion: `3]s` jumps to the 3rd next misspelled word.
+</Tip>
+
+## Getting Spelling Suggestions
+
+When the cursor is on a misspelled word:
+
+```vim
+z=          " Show suggestions and prompt for replacement
+1z=         " Use first suggestion without prompting
+2z=         " Use second suggestion
+```
+
+<Tabs>
+  <Tab title="Interactive">
+    ```vim
+    " Cursor on "recieve"
+    z=
+    " Shows numbered list:
+    " 1. receive
+    " 2. relieve
+    " 3. reprieve
+    " Type number or <Enter> to cancel
+    ```
+  </Tab>
+  
+  <Tab title="Insert Mode">
+    ```vim
+    " In insert mode, after typing a word:
+    <C-X>s      " Bring up spell suggestions
+    <C-N>       " Next suggestion
+    <C-P>       " Previous suggestion
+    ```
+  </Tab>
+</Tabs>
+
+### Repeat Replacement
+
+```vim
+:spellrepall    " Repeat last z= replacement for all matches in window
+```
+
+## Managing Word Lists
+
+### Add Words
+
+```vim
+zg          " Add word under cursor as good word
+zG          " Add word as good (temporary, current session only)
+2zg         " Add to second spellfile entry
+
+" Visual mode: select text, then zg
+```
+
+Command form:
+```vim
+:spellgood word         " Add 'word' as good
+:spellgood! word        " Add as good (temporary)
+:2spellgood word        " Add to second spellfile
+```
+
+### Mark as Wrong
+
+```vim
+zw          " Mark word as wrong (bad)
+zW          " Mark as wrong (temporary)
+
+:spellwrong teh        " Mark 'teh' as wrong
+:spellrare esoteric    " Mark as rare word
+```
+
+### Undo Word List Changes
+
+```vim
+zug         " Undo zg (remove from word list)
+zuw         " Undo zw
+zuG         " Undo zG (temporary list)
+zuW         " Undo zW
+
+:spellundo word        " Remove word from list
+```
+
+<Note>
+Words are stored in the file specified by `spellfile`. Changes are automatically compiled into `.spl` files.
+</Note>
+
+## Multiple Languages
+
+Check spelling in multiple languages simultaneously:
+
+```vim
+:set spelllang=en_us,es,de_de    " English, Spanish, German
+:set spelllang=en,programming    " English + programming terms
+```
+
+### Language Regions
+
+Common English variants:
+
+```vim
+:set spelllang=en       " All English regions
+:set spelllang=en_us    " US English
+:set spelllang=en_gb    " British English
+:set spelllang=en_ca    " Canadian English
+:set spelllang=en_au    " Australian English
+```
+
+<Tip>
+Words not used in one region but used in another are highlighted as `SpellLocal`.
+</Tip>
+
+## Configuration Options
+
+### Spell Checking Options
+
+```vim
+:set spell              " Enable spell checking
+:set nospell            " Disable spell checking
+:set spelllang=en_us    " Set language
+:set spellfile=~/.config/nvim/spell/en.utf-8.add    " Personal dictionary
+```
+
+### Spell Suggest Options
+
+```vim
+:set spellsuggest=best,10       " Show 10 best suggestions
+:set spellsuggest=fast,5        " Fast mode, 5 suggestions
+:set spellsuggest=double        " Use double-scoring
+```
+
+### Spell Capital Check
+
+Check for sentences starting with lowercase:
+
+```vim
+:set spellcapcheck=[.?!]\_[\])\"'\t\ ]\+    " Default pattern
+```
+
+<Note>
+The first word in the file is not checked for capitalization.
+</Note>
+
+### Spell Options
+
+```vim
+:set spelloptions=camel         " Check CamelCase words separately
+:set spelloptions=noplainbuffer " Don't check plain text buffers
+```
+
+## Practical Spell Checking Setup
+
+<Steps>
+  <Step title="Enable for specific filetypes">
+    ```vim
+    " In init.vim
+    autocmd FileType markdown,text,gitcommit setlocal spell spelllang=en_us
+    autocmd FileType tex setlocal spell spelllang=en_us
+    ```
+  </Step>
+  
+  <Step title="Configure spell files">
+    ```vim
+    set spellfile=~/.config/nvim/spell/en.utf-8.add
+    set spellfile+=~/.config/nvim/spell/programming.utf-8.add
+    ```
+  </Step>
+  
+  <Step title="Set up key mappings">
+    ```vim
+    " Toggle spell checking
+    nnoremap <F7> :setlocal spell!<CR>
+    
+    " Quick fix with first suggestion
+    nnoremap <leader>f 1z=
+    
+    " Add to dictionary
+    nnoremap <leader>a zg
+    ```
+  </Step>
+  
+  <Step title="Customize highlighting">
+    ```vim
+    " Use underline instead of background color
+    highlight SpellBad cterm=underline gui=underline
+    highlight SpellCap cterm=underline gui=underline
+    ```
+  </Step>
+</Steps>
+
+## Working with Spell Files
+
+### Creating Custom Spell Files
+
+Create a word list file:
+
+```text
+# programming.utf-8.add
+API
+JSON
+RESTful
+webpack
+vimrc
+neovim
+```
+
+Compile it:
+```vim
+:mkspell! ~/.config/nvim/spell/programming.utf-8.add
+```
+
+<Note>
+Neovim automatically recompiles `.add` files when you add words with `zg` or `zw`.
+</Note>
+
+### Download Spell Files
+
+Neovim can automatically download missing spell files:
+
+```vim
+:set spelllang=fr       " Prompts to download French spell file
+```
+
+### View Spell File Info
+
+```vim
+:spellinfo              " Show loaded spell files and information
+:spelldump              " List all valid words
+:spelldump!             " List with word counts
+```
+
+## Advanced Spell Checking
+
+### Syntax-Aware Spell Checking
+
+For code, only check comments and strings:
+
+```vim
+" In your syntax file or after/syntax/
+syn match Comment "..." contains=@Spell
+syn region String "..." contains=@Spell
+```
+
+Many syntax files include `@Spell` by default.
+
+### Region-Specific Words
+
+Create words that are only valid in specific regions:
+
+```text
+# en.utf-8.add
+color/1         # US only (region 1)
+colour/2        # GB only (region 2)
+```
+
+### Spell Checking in Specific Areas
+
+```vim
+" Only check in comments for this buffer
+:setlocal spell
+:syntax spell notoplevel
+```
+
+## Troubleshooting
+
+### Spell File Not Found
+
+If you get a spell file error:
+
+```vim
+" Check available spell files
+:echo globpath(&rtp, 'spell/*.spl')
+
+" Set spell directory
+:set spellfile=~/.config/nvim/spell/en.utf-8.add
+```
+
+### Clean Up Spell Files
+
+Remove comment lines from `.add` files:
+
+```vim
+:runtime spell/cleanadd.vim
+
+" Or control cleanup frequency
+let g:spell_clean_limit = 60 * 60  " Clean files older than 1 hour
+:runtime spell/cleanadd.vim
+```
+
+<Tip>
+Use `verbose` to debug spell checking:
+```vim
+:set verbose=9
+:set spell
+```
+</Tip>
+
+## Example Configurations
+
+### For Writing
+
+```vim
+" Prose writing setup
+autocmd FileType markdown,text setlocal spell spelllang=en_us
+autocmd FileType markdown,text setlocal spellcapcheck=[.?!]\_[\])\"'\t\ ]\+
+autocmd FileType markdown,text setlocal complete+=kspell
+
+" Quick spell toggle
+nnoremap <silent> <F7> :setlocal spell!<CR>
+inoremap <silent> <F7> <C-O>:setlocal spell!<CR>
+```
+
+### For Programming
+
+```vim
+" Programming setup (comments and strings only)
+autocmd FileType python,javascript,lua setlocal spell spelllang=en_us
+autocmd FileType python,javascript,lua setlocal spellfile=~/.config/nvim/spell/programming.utf-8.add
+autocmd FileType python,javascript,lua setlocal spelloptions=camel
+```

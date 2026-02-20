@@ -1,0 +1,629 @@
+---
+title: Marks and Jump Lists
+description: Use marks and jump lists for efficient navigation in Neovim
+---
+
+## Introduction
+
+Marks allow you to remember positions in files and jump between them instantly. Jump lists track your movements for easy navigation history.
+
+## Marks Overview
+
+### Mark Types
+
+<Tabs>
+  <Tab title="Lowercase (a-z)">
+    **Local marks** — valid within one file
+    
+    ```vim
+    ma              " Set mark 'a' at cursor
+    'a              " Jump to line of mark 'a'
+    `a              " Jump to position of mark 'a'
+    ```
+    
+    - Persists while buffer is loaded
+    - Erased if line is deleted
+    - Restored with undo/redo
+    - Each buffer has its own set
+  </Tab>
+  
+  <Tab title="Uppercase (A-Z)">
+    **File marks** — valid between files
+    
+    ```vim
+    mA              " Set mark 'A' at cursor
+    'A              " Jump to mark 'A' (opens file if needed)
+    `A              " Jump to exact position
+    ```
+    
+    - Includes filename
+    - Persists in ShaDa file
+    - Can jump across files
+    - Only 26 global marks available
+  </Tab>
+  
+  <Tab title="Numbered (0-9)">
+    **Automatic marks** — from ShaDa file
+    
+    ```vim
+    '0              " Position when last exiting Vim
+    '1              " Position when exiting before that
+    ```
+    
+    - Set automatically by Vim
+    - '0 = last exit position
+    - '1-'9 = previous exit positions
+    - Cannot be set manually
+  </Tab>
+</Tabs>
+
+<Note>
+Marks 'a-'z are like bookmarks within a file. Marks 'A-'Z are like bookmarks that work across files.
+</Note>
+
+## Setting Marks
+
+### Basic Mark Commands
+
+<Steps>
+  <Step title="Set a mark">
+    ```vim
+    m{a-zA-Z}       " Set mark at cursor position
+    ```
+    
+    Examples:
+    ```vim
+    ma              " Set local mark 'a'
+    mA              " Set global mark 'A'
+    mt              " Set mark 't' (for "top")
+    mb              " Set mark 'b' (for "bottom")
+    ```
+  </Step>
+  
+  <Step title="Set mark from Ex command">
+    ```vim
+    :mark {a-zA-Z}  " Set mark at current line
+    :k{a-zA-Z}      " Short form
+    ```
+    
+    Examples:
+    ```vim
+    :42mark a       " Set mark 'a' at line 42
+    :100ka          " Set mark 'a' at line 100
+    ```
+  </Step>
+</Steps>
+
+<Tip>
+Use mnemonic letters for marks:
+- `mt` for "top" of a section
+- `mb` for "bottom"
+- `mc` for "code" you're working on
+- `md` for "definition"
+</Tip>
+
+### Special Mark Commands
+
+```vim
+m'              " Set previous context mark
+m`              " Same as m'
+m[              " Set start of last change/yank
+m]              " Set end of last change/yank
+m<              " Set start of last visual selection
+m>              " Set end of last visual selection
+```
+
+## Jumping to Marks
+
+### Jump Commands
+
+<Tabs>
+  <Tab title="Line Jump">
+    ```vim
+    '{mark}         " Jump to first non-blank in line
+    ```
+    
+    Examples:
+    ```vim
+    'a              " Go to line of mark 'a', first non-blank
+    'A              " Go to mark 'A' (may switch files)
+    ''              " Go back to previous position
+    ```
+  </Tab>
+  
+  <Tab title="Exact Jump">
+    ```vim
+    `{mark}         " Jump to exact position (line and column)
+    ```
+    
+    Examples:
+    ```vim
+    `a              " Go to exact position of mark 'a'
+    `A              " Go to exact position of mark 'A'
+    ``              " Go back to previous exact position
+    ```
+  </Tab>
+  
+  <Tab title="Without Jumplist">
+    ```vim
+    g'{mark}        " Jump without adding to jumplist
+    g`{mark}        " Exact jump without adding to jumplist
+    ```
+  </Tab>
+</Tabs>
+
+<Accordion title="Difference Between ' and `">
+  - `'` (single quote) jumps to the **line** (first non-blank character)
+  - `` ` `` (backtick) jumps to the **exact position** (line and column)
+  
+  Example:
+  ```vim
+  " Set mark at column 20
+  ma
+  
+  " Jump to line, column 1 (or first non-blank)
+  'a
+  
+  " Jump to exact position, column 20
+  `a
+  ```
+</Accordion>
+
+### Special Marks
+
+Vim maintains several special marks automatically:
+
+<Tabs>
+  <Tab title="Change Marks">
+    ```vim
+    '[              " Start of last change/yank
+    ']              " End of last change/yank
+    `[              " Exact start position
+    `]              " Exact end position
+    '.              " Position of last change
+    `^              " Position of last insert
+    ```
+    
+    Example:
+    ```vim
+    yap             " Yank a paragraph
+    `]              " Jump to end of what was yanked
+    ```
+  </Tab>
+  
+  <Tab title="Visual Marks">
+    ```vim
+    '<              " Start of last visual selection
+    '>              " End of last visual selection
+    gv              " Reselect last visual selection
+    ```
+    
+    Example:
+    ```vim
+    viw             " Select word
+    <Esc>           " Exit visual mode
+    gv              " Reselect the word
+    ```
+  </Tab>
+  
+  <Tab title="Position Marks">
+    ```vim
+    ''              " Position before last jump
+    ``              " Exact position before last jump
+    '"              " Position when last exiting buffer
+    `"              " Exact position when last exiting
+    ```
+  </Tab>
+</Tabs>
+
+## Listing and Deleting Marks
+
+### List Marks
+
+<Tabs>
+  <Tab title="All Marks">
+    ```vim
+    :marks          " List all marks
+    ```
+    
+    Example output:
+    ```
+    mark line  col file/text
+    a      5    0  first function
+    b     42   10  second function
+    A     10    0  ~/project/main.lua
+    ```
+  </Tab>
+  
+  <Tab title="Specific Marks">
+    ```vim
+    :marks abc      " List marks a, b, c
+    :marks aA       " List marks a and A
+    ```
+  </Tab>
+</Tabs>
+
+### Delete Marks
+
+<Steps>
+  <Step title="Delete specific marks">
+    ```vim
+    :delmarks a         " Delete mark a
+    :delm a             " Short form
+    :delmarks abc       " Delete marks a, b, c
+    :delmarks a-d       " Delete marks a through d
+    ```
+  </Step>
+  
+  <Step title="Delete all local marks">
+    ```vim
+    :delmarks!          " Delete all lowercase marks (a-z)
+    ```
+    
+    <Note>
+    This also clears the changelist.
+    </Note>
+  </Step>
+</Steps>
+
+## Jump Lists
+
+### Understanding Jump Lists
+
+Vim maintains a list of positions where you've "jumped" to:
+
+```
+jump line  col file/text
+  3     1    0 first line
+  2    70    5 middle section  
+  1   154   23 function definition
+>
+```
+
+The `>` indicates your current position.
+
+### Jump Commands
+
+<Tabs>
+  <Tab title="Navigation">
+    ```vim
+    CTRL-O          " Jump to older position
+    CTRL-I          " Jump to newer position (also <Tab>)
+    3 CTRL-O        " Jump back 3 positions
+    ```
+  </Tab>
+  
+  <Tab title="List Jumps">
+    ```vim
+    :jumps          " List jump positions
+    :clearjumps     " Clear jump list for current window
+    ```
+  </Tab>
+</Tabs>
+
+<Note>
+`CTRL-I` and `<Tab>` are normally the same. In GUI or modern terminals, they can be mapped separately.
+</Note>
+
+### What Creates a Jump?
+
+Commands that add to the jump list:
+
+<Accordion title="Jump Commands">
+  - `'` and `` ` `` — Jump to mark
+  - `G` — Go to line
+  - `/` and `?` — Search
+  - `n` and `N` — Next/previous search
+  - `%` — Jump to matching bracket
+  - `(` and `)` — Sentence movement
+  - `{` and `}` — Paragraph movement
+  - `[[` and `]]` — Section movement
+  - `:tag` — Jump to tag
+  - `CTRL-]` — Jump to definition
+  - Starting to edit a new file
+  
+  Commands that do **not** create jumps:
+  - `h`, `j`, `k`, `l` — Basic movement
+  - `w`, `b`, `e` — Word movement
+  - `0`, `$`, `^` — Line movement
+</Accordion>
+
+<Tip>
+Use `g;` and `g,` to navigate the change list instead of the jump list!
+</Tip>
+
+## Change Lists
+
+### Change List Navigation
+
+Vim remembers positions where you made changes:
+
+```vim
+g;              " Go to older change position
+g,              " Go to newer change position
+:changes        " List change positions
+```
+
+Example output:
+```
+change line  col text
+    3     9    8 modified line 1
+    2    11   57 modified line 2  
+    1    14   54 modified line 3
+>
+```
+
+<Accordion title="Change List Details">
+  - Maximum 100 entries per buffer
+  - Same limit as jump list
+  - Changes close together are merged (within 'textwidth' distance)
+  - Only actual changes count (not just cursor movement)
+  - Persists across undo/redo
+</Accordion>
+
+## Practical Uses
+
+### Mark Usage Patterns
+
+<Accordion title="Code Navigation">
+  ```vim
+  " Mark important locations
+  mf              " Mark function definition
+  mc              " Mark caller
+  mt              " Mark test
+  
+  " Jump between them
+  'f              " Go to function
+  'c              " Go to caller
+  't              " Go to test
+  ```
+</Accordion>
+
+<Accordion title="File Bookmarks">
+  ```vim
+  " In main.lua
+  mM              " Mark Main file
+  
+  " In config.lua
+  mC              " Mark Config file
+  
+  " In utils.lua
+  mU              " Mark Utils file
+  
+  " Jump between files
+  'M              " Go to main.lua
+  'C              " Go to config.lua
+  'U              " Go to utils.lua
+  ```
+</Accordion>
+
+<Accordion title="Quick Return">
+  ```vim
+  " Before exploring
+  mm              " Mark current position
+  
+  " Explore code...
+  /some_function<CR>
+  gd              " Go to definition
+  CTRL-O          " Go back
+  
+  " Return to mark
+  'm              " Jump back to mark m
+  ```
+</Accordion>
+
+### Combining with Operators
+
+Marks work with operators:
+
+```vim
+" Delete from here to mark a
+d'a
+
+" Yank from mark a to mark b  
+y'a'b
+
+" Change from here to mark t
+c't
+
+" Format from mark s to mark e
+='s'e
+```
+
+### Visual Selection with Marks
+
+```vim
+" Select from mark a to mark b
+v'a'b
+
+" Select from here to mark end
+v'e
+
+" Linewise select to mark
+V'a
+```
+
+## Advanced Techniques
+
+### Restore Position After Operation
+
+```vim
+" Save position
+ma
+
+" Do operations
+:%s/old/new/g
+
+" Restore position
+'a
+```
+
+### Navigate Large Files
+
+```vim
+" Mark sections
+gg              " Top of file
+mt              " Mark top
+
+50%             " Middle
+mm              " Mark middle
+
+G               " Bottom
+mb              " Mark bottom
+
+" Quick navigation
+'t              " Go to top
+'m              " Go to middle
+'b              " Go to bottom
+```
+
+### Mark Multiple Locations for Reference
+
+```vim
+" While reading code
+ma              " Mark interesting function
+" Keep reading...
+mb              " Mark another function
+" Keep reading...
+mc              " Mark another
+
+" Review marked locations
+'a              " Check first
+'b              " Check second
+'c              " Check third
+```
+
+## Jump Patterns
+
+### Exploring Code
+
+```vim
+" Jump to definition
+gd
+
+" Look around
+/related_function<CR>
+
+" Go back through history
+CTRL-O
+CTRL-O
+
+" Go forward
+CTRL-I
+```
+
+### Browsing Changes
+
+```vim
+" Make some changes in different locations
+" ...
+
+" Review changes
+g;              " Go to previous change
+g;              " And the one before
+g,              " Go back forward
+```
+
+### Search and Return
+
+```vim
+" Current position is remembered
+/search_term<CR>
+
+" Explore results
+n
+n
+n
+
+" Return to where you started
+''              " Jump back
+```
+
+## Configuration
+
+<Tabs>
+  <Tab title="Vimscript">
+    ```vim
+    " Jump options
+    set jumpoptions=stack       " Use stack-based jumplist
+    
+    " ShaDa settings (save marks)
+    set shada='100,<50,s10,h
+    "         |    |   |   |
+    "         |    |   |   +-- no hlsearch on startup
+    "         |    |   +------ max 10KB per register
+    "         |    +---------- max 50 lines per register  
+    "         +--------------- remember marks for 100 files
+    
+    " Show marks in sign column (with plugin)
+    " Plugin: vim-signature or similar
+    
+    " Convenient mark mappings
+    nnoremap <Leader>m :marks<CR>
+    nnoremap <Leader>j :jumps<CR>
+    nnoremap <Leader>c :changes<CR>
+    ```
+  </Tab>
+  
+  <Tab title="Lua">
+    ```lua
+    -- Jump options
+    vim.opt.jumpoptions = 'stack'
+    
+    -- ShaDa settings
+    vim.opt.shada = "'100,<50,s10,h"
+    
+    -- Convenient mark mappings
+    vim.keymap.set('n', '<Leader>m', ':marks<CR>')
+    vim.keymap.set('n', '<Leader>j', ':jumps<CR>')
+    vim.keymap.set('n', '<Leader>c', ':changes<CR>')
+    
+    -- Auto-restore cursor position
+    vim.api.nvim_create_autocmd('BufReadPost', {
+      pattern = '*',
+      callback = function()
+        local mark = vim.api.nvim_buf_get_mark(0, '"')
+        local lcount = vim.api.nvim_buf_line_count(0)
+        if mark[1] > 0 and mark[1] <= lcount then
+          vim.api.nvim_win_set_cursor(0, mark)
+        end
+      end,
+    })
+    ```
+  </Tab>
+</Tabs>
+
+## Tips and Tricks
+
+<Tip>
+**Remember last position:** Add to your config to restore cursor position:
+```lua
+vim.api.nvim_create_autocmd('BufReadPost', {
+  callback = function()
+    local mark = vim.api.nvim_buf_get_mark(0, '"')
+    if mark[1] > 0 and mark[1] <= vim.api.nvim_buf_line_count(0) then
+      vim.api.nvim_win_set_cursor(0, mark)
+    end
+  end,
+})
+```
+</Tip>
+
+<Accordion title="Mark Best Practices">
+  1. **Use lowercase for local navigation** (within file)
+  2. **Use uppercase for file bookmarks** (between files)
+  3. **Use mnemonic letters**:
+     - `mt` = top, `mb` = bottom
+     - `mf` = function, `mc` = class
+     - `md` = definition, `mr` = reference
+  4. **Don't overuse marks** — jump list and change list often suffice
+  5. **Clear old marks** with `:delmarks` periodically
+</Accordion>
+
+<Accordion title="Jump List Workflow">
+  1. Use search (`/`) to explore code
+  2. Jump to definitions with `gd` or `CTRL-]`
+  3. Return with `CTRL-O` (not `''` unless you want to add to jumplist)
+  4. Use `:jumps` when lost in navigation
+  5. Clear jumplist with `:clearjumps` when starting new task
+</Accordion>

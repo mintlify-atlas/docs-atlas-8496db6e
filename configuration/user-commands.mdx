@@ -1,0 +1,503 @@
+---
+title: User Commands
+description: Creating custom Ex commands with vim.api.nvim_create_user_command
+---
+
+User commands let you create custom Ex commands (commands you run with `:CommandName`) that execute Lua functions or Vim commands.
+
+## Basic User Commands
+
+Create commands with `vim.api.nvim_create_user_command()`:
+
+```lua
+-- Basic syntax
+vim.api.nvim_create_user_command(name, command, options)
+
+-- Simple example
+vim.api.nvim_create_user_command('Hello', function()
+  print('Hello, Neovim!')
+end, {})
+
+-- Use it: :Hello
+```
+
+## Real Example from example_init.lua
+
+From Neovim's official example configuration:
+
+```lua runtime/example_init.lua
+-- Create a command `:GitBlameLine` that prints the git blame for the current line
+vim.api.nvim_create_user_command('GitBlameLine', function()
+  local line_number = vim.fn.line('.') -- Get the current line number. See `:h line()`
+  local filename = vim.api.nvim_buf_get_name(0)
+  print(vim.system({ 'git', 'blame', '-L', line_number .. ',+1', filename }):wait().stdout)
+end, { desc = 'Print the git blame for the current line' })
+```
+
+Now you can run `:GitBlameLine` to see who last modified the current line.
+
+## Command Parameters
+
+<Steps>
+  <Step title="Name">
+    The command name (must start with uppercase):
+    ```lua
+    vim.api.nvim_create_user_command('MyCommand', ...)
+    vim.api.nvim_create_user_command('FormatJson', ...)
+    vim.api.nvim_create_user_command('ToggleTheme', ...)
+    ```
+  </Step>
+
+  <Step title="Command">
+    The function or string to execute:
+    ```lua
+    -- Lua function
+    vim.api.nvim_create_user_command('Test', function()
+      print('Testing!')
+    end, {})
+
+    -- Vim command string
+    vim.api.nvim_create_user_command('W', 'write', {})
+    ```
+  </Step>
+
+  <Step title="Options">
+    Configuration table:
+    ```lua
+    vim.api.nvim_create_user_command('MyCmd', handler, {
+      desc = 'Description for documentation',
+      nargs = '*',      -- Argument count (see below)
+      range = true,     -- Accept range
+      bang = true,      -- Accept ! modifier
+      complete = ...,   -- Completion function
+      force = true,     -- Overwrite existing command
+    })
+    ```
+  </Step>
+</Steps>
+
+## Command Arguments
+
+Commands can accept arguments with the `nargs` option:
+
+```lua
+-- No arguments (default)
+vim.api.nvim_create_user_command('Save', function()
+  vim.cmd('write')
+end, {})
+
+-- Exactly one argument
+vim.api.nvim_create_user_command('Greet', function(opts)
+  print('Hello, ' .. opts.args .. '!')
+end, { nargs = 1 })
+-- Use: :Greet World
+
+-- Any number of arguments
+vim.api.nvim_create_user_command('Echo', function(opts)
+  print(opts.args)
+end, { nargs = '*' })
+-- Use: :Echo foo bar baz
+
+-- At least one argument
+vim.api.nvim_create_user_command('Print', function(opts)
+  print(opts.args)
+end, { nargs = '+' })
+
+-- Optional argument
+vim.api.nvim_create_user_command('List', function(opts)
+  local dir = opts.args ~= '' and opts.args or '.'
+  print(vim.fn.glob(dir))
+end, { nargs = '?' })
+```
+
+### nargs Values
+
+- `0` - No arguments (default)
+- `1` - Exactly one argument
+- `'*'` - Any number of arguments (including zero)
+- `'?'` - Zero or one argument
+- `'+'` - One or more arguments
+
+## Accessing Arguments
+
+The command function receives an `opts` table:
+
+```lua
+vim.api.nvim_create_user_command('MyCommand', function(opts)
+  -- opts.args       - String of all arguments
+  -- opts.fargs      - Table of arguments (split by whitespace)
+  -- opts.bang       - true if ! was used
+  -- opts.line1      - Starting line of range
+  -- opts.line2      - Ending line of range
+  -- opts.range      - Number of lines in range (0, 1, or 2)
+  -- opts.count      - Supplied count
+  -- opts.mods       - Command modifiers (e.g., :vertical)
+
+  print('args:', opts.args)
+  print('fargs:', vim.inspect(opts.fargs))
+end, { nargs = '*', bang = true, range = true })
+```
+
+## Practical Examples
+
+### File Operations
+
+```lua
+-- Save with sudo
+vim.api.nvim_create_user_command('SudoWrite', function()
+  vim.cmd('write !sudo tee % > /dev/null')
+end, { desc = 'Write file with sudo' })
+
+-- Copy file path to clipboard
+vim.api.nvim_create_user_command('CopyPath', function(opts)
+  local path = vim.fn.expand('%:p')
+  if opts.bang then
+    path = vim.fn.expand('%:t')  -- Just filename with !
+  end
+  vim.fn.setreg('+', path)
+  print('Copied: ' .. path)
+end, { bang = true, desc = 'Copy file path to clipboard' })
+```
+
+### Buffer Management
+
+```lua
+-- Close all buffers except current
+vim.api.nvim_create_user_command('BufOnly', function()
+  local current = vim.api.nvim_get_current_buf()
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if buf ~= current and vim.api.nvim_buf_is_loaded(buf) then
+      vim.api.nvim_buf_delete(buf, { force = false })
+    end
+  end
+end, { desc = 'Close all buffers except current' })
+
+-- Delete all unmodified buffers
+vim.api.nvim_create_user_command('BufClean', function()
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_loaded(buf) and not vim.bo[buf].modified then
+      vim.api.nvim_buf_delete(buf, {})
+    end
+  end
+end, { desc = 'Delete all unmodified buffers' })
+```
+
+### Text Manipulation
+
+```lua
+-- Format JSON
+vim.api.nvim_create_user_command('FormatJson', function()
+  vim.cmd('%!jq .')
+end, { desc = 'Format JSON with jq' })
+
+-- Sort lines in range
+vim.api.nvim_create_user_command('Sort', function(opts)
+  vim.cmd(string.format('%d,%dsort', opts.line1, opts.line2))
+end, { range = true, desc = 'Sort lines in range' })
+
+-- Remove blank lines in range
+vim.api.nvim_create_user_command('RemoveBlank', function(opts)
+  vim.cmd(string.format('%d,%dg/^$/d', opts.line1, opts.line2))
+end, { range = '%', desc = 'Remove blank lines' })
+```
+
+### Development Commands
+
+```lua
+-- Run current file
+vim.api.nvim_create_user_command('Run', function()
+  local filetype = vim.bo.filetype
+  local commands = {
+    python = 'python3 %',
+    javascript = 'node %',
+    lua = 'lua %',
+    ruby = 'ruby %',
+    sh = 'bash %',
+  }
+  local cmd = commands[filetype]
+  if cmd then
+    vim.cmd('!' .. cmd)
+  else
+    print('No run command for filetype: ' .. filetype)
+  end
+end, { desc = 'Run current file' })
+
+-- Reload Neovim configuration
+vim.api.nvim_create_user_command('ReloadConfig', function()
+  for name, _ in pairs(package.loaded) do
+    if name:match('^user') or name:match('^config') then
+      package.loaded[name] = nil
+    end
+  end
+  dofile(vim.env.MYVIMRC)
+  print('Configuration reloaded!')
+end, { desc = 'Reload Neovim configuration' })
+```
+
+## Using Ranges
+
+Commands can operate on line ranges:
+
+```lua
+-- Command that works on selected lines
+vim.api.nvim_create_user_command('CommentLines', function(opts)
+  -- opts.line1 and opts.line2 define the range
+  for line = opts.line1, opts.line2 do
+    local content = vim.api.nvim_buf_get_lines(0, line - 1, line, false)[1]
+    vim.api.nvim_buf_set_lines(0, line - 1, line, false, { '// ' .. content })
+  end
+end, { range = true, desc = 'Comment selected lines' })
+
+-- Use:
+-- :CommentLines              (current line)
+-- :5,10CommentLines          (lines 5-10)
+-- :'<,'>CommentLines         (visual selection)
+
+-- Default to whole file
+vim.api.nvim_create_user_command('Trim', function(opts)
+  vim.cmd(string.format('%d,%ds/\\s\\+$//e', opts.line1, opts.line2))
+end, { range = '%', desc = 'Trim trailing whitespace' })
+```
+
+## Bang (!) Modifier
+
+Use `bang` to allow `!` after command name:
+
+```lua
+vim.api.nvim_create_user_command('Quit', function(opts)
+  if opts.bang then
+    vim.cmd('quit!')  -- Force quit
+  else
+    vim.cmd('quit')   -- Normal quit
+  end
+end, { bang = true, desc = 'Quit (! to force)' })
+
+-- Use: :Quit or :Quit!
+```
+
+## Command Completion
+
+Provide tab completion for command arguments:
+
+```lua
+-- Built-in completion
+vim.api.nvim_create_user_command('Edit', function(opts)
+  vim.cmd('edit ' .. opts.args)
+end, {
+  nargs = 1,
+  complete = 'file',  -- File completion
+})
+
+-- Built-in completion types:
+-- 'file', 'dir', 'buffer', 'command', 'help', 'highlight',
+-- 'option', 'shellcmd', 'sign', 'tag', 'tag_listfiles',
+-- 'var', 'custom', 'customlist'
+
+-- Custom completion function
+vim.api.nvim_create_user_command('Theme', function(opts)
+  vim.cmd('colorscheme ' .. opts.args)
+end, {
+  nargs = 1,
+  complete = function()
+    return vim.fn.getcompletion('', 'color')
+  end,
+  desc = 'Set color scheme',
+})
+
+-- Custom completion with filtering
+vim.api.nvim_create_user_command('LoadPlugin', function(opts)
+  -- Load plugin
+end, {
+  nargs = 1,
+  complete = function(arg_lead, cmd_line, cursor_pos)
+    local plugins = { 'telescope', 'treesitter', 'lspconfig' }
+    return vim.tbl_filter(function(p)
+      return p:find(arg_lead) == 1
+    end, plugins)
+  end,
+})
+```
+
+## Buffer-Local Commands
+
+Create commands that only exist in specific buffers:
+
+```lua
+-- In a FileType autocommand
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = 'python',
+  callback = function()
+    vim.api.nvim_buf_create_user_command(0, 'RunPython', function()
+      vim.cmd('!python3 %')
+    end, { desc = 'Run current Python file' })
+  end,
+})
+
+-- 0 means current buffer
+vim.api.nvim_buf_create_user_command(0, 'LocalCmd', function()
+  print('Buffer-local command')
+end, {})
+```
+
+## Deleting Commands
+
+```lua
+-- Delete a command
+vim.api.nvim_del_user_command('CommandName')
+
+-- Delete buffer-local command
+vim.api.nvim_buf_del_user_command(0, 'CommandName')
+```
+
+## Command Modifiers
+
+Commands respect Vim command modifiers:
+
+```lua
+vim.api.nvim_create_user_command('EditConfig', function(opts)
+  -- opts.mods contains modifiers like 'vertical', 'tab', etc.
+  local mods = opts.mods
+  vim.cmd(mods .. ' edit $MYVIMRC')
+end, {})
+
+-- Use:
+-- :EditConfig          (normal)
+-- :vertical EditConfig (vertical split)
+-- :tab EditConfig      (new tab)
+```
+
+## Count Argument
+
+Handle numeric counts before command:
+
+```lua
+vim.api.nvim_create_user_command('TabMove', function(opts)
+  local count = opts.count ~= -1 and opts.count or 1
+  vim.cmd('tabmove ' .. count)
+end, { count = true, desc = 'Move tab to position' })
+
+-- Use: :TabMove or :5TabMove
+```
+
+## Error Handling
+
+```lua
+vim.api.nvim_create_user_command('SafeWrite', function()
+  local ok, err = pcall(function()
+    vim.cmd('write')
+  end)
+  if not ok then
+    vim.notify('Failed to save: ' .. err, vim.log.levels.ERROR)
+  else
+    vim.notify('Saved successfully', vim.log.levels.INFO)
+  end
+end, { desc = 'Write with error handling' })
+```
+
+## Vimscript vs Lua Commands
+
+<CodeGroup>
+```lua Lua (Recommended)
+vim.api.nvim_create_user_command('Greet', function(opts)
+  print('Hello, ' .. opts.args .. '!')
+end, {
+  nargs = 1,
+  desc = 'Greet someone',
+})
+```
+
+```vim Vimscript (Legacy)
+command! -nargs=1 Greet :echo 'Hello, ' . <args> . '!'
+```
+</CodeGroup>
+
+## Best Practices
+
+<Warning>
+**Command Names**
+
+User commands must start with an uppercase letter to avoid conflicts with built-in commands:
+
+```lua
+-- GOOD
+vim.api.nvim_create_user_command('MyCommand', ...)
+vim.api.nvim_create_user_command('FormatJson', ...)
+
+-- BAD (lowercase start)
+vim.api.nvim_create_user_command('mycommand', ...)  -- Error!
+```
+</Warning>
+
+<Note>
+**Command Guidelines**
+
+1. **Descriptive names**: Use clear, descriptive names
+2. **Add descriptions**: Always provide `desc` option
+3. **Handle errors**: Use `pcall` for operations that might fail
+4. **Provide feedback**: Print messages for user actions
+5. **Use appropriate nargs**: Match argument count to needs
+6. **Tab completion**: Add completion for better UX
+7. **Document usage**: Comment complex commands
+</Note>
+
+## Common Patterns
+
+### Toggle Command
+
+```lua
+vim.api.nvim_create_user_command('ToggleNumber', function()
+  vim.opt.number = not vim.opt.number:get()
+  vim.opt.relativenumber = not vim.opt.relativenumber:get()
+end, { desc = 'Toggle line numbers' })
+```
+
+### Conditional Command
+
+```lua
+vim.api.nvim_create_user_command('SmartSave', function(opts)
+  if vim.bo.readonly then
+    print('Buffer is readonly!')
+    return
+  end
+  if opts.bang then
+    vim.cmd('write!')
+  else
+    vim.cmd('write')
+  end
+end, { bang = true, desc = 'Smart save with checks' })
+```
+
+### Command with Defaults
+
+```lua
+vim.api.nvim_create_user_command('Grep', function(opts)
+  local pattern = opts.args ~= '' and opts.args or vim.fn.expand('<cword>')
+  vim.cmd('grep ' .. pattern)
+end, { nargs = '?', desc = 'Grep (defaults to word under cursor)' })
+```
+
+## Viewing Commands
+
+<Steps>
+  <Step title="List all user commands">
+    ```vim
+    :command
+    ```
+  </Step>
+
+  <Step title="List specific command">
+    ```vim
+    :command CommandName
+    :verbose command CommandName  " Shows where it was defined
+    ```
+  </Step>
+</Steps>
+
+## See Also
+
+- [init.lua Configuration](/configuration/init-lua) - Setting up commands in your config
+- [Key Mappings](/configuration/keymaps) - Alternative to commands
+- [Autocommands](/configuration/autocommands) - Trigger commands automatically
+- `:help nvim_create_user_command()` - API reference
+- `:help user-commands` - Comprehensive command documentation
+- `:help command-completion` - Command completion details

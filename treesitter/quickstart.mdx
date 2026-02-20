@@ -1,0 +1,428 @@
+---
+title: Treesitter Quick Start
+description: Get started with Treesitter syntax highlighting, navigation, and code analysis
+---
+
+## Basic Setup
+
+Get Treesitter up and running in minutes with this quick start guide.
+
+### Enable Treesitter Highlighting
+
+<Steps>
+
+<Step title="Check Parser Availability">
+First, ensure you have the parser for your language:
+
+```lua
+if vim.treesitter.language.add('python') then
+  print('Python parser available')
+else
+  print('Python parser not found - install it first')
+end
+```
+</Step>
+
+<Step title="Enable Highlighting">
+Start Treesitter highlighting for a buffer:
+
+```lua
+vim.treesitter.start(0, 'python')
+```
+
+Or enable automatically for specific filetypes:
+
+```lua
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = { 'python', 'lua', 'javascript' },
+  callback = function(args)
+    vim.treesitter.start(args.buf)
+  end
+})
+```
+</Step>
+
+<Step title="Verify It Works">
+Open a file and check that syntax highlighting is active. You can inspect the tree:
+
+```vim
+:InspectTree
+```
+</Step>
+
+</Steps>
+
+## Working with the Syntax Tree
+
+### Get the Current Node
+
+Retrieve the syntax node at the cursor:
+
+```lua
+-- Get node under cursor
+local node = vim.treesitter.get_node()
+
+if node then
+  print('Node type:', node:type())
+  print('Node text:', vim.treesitter.get_node_text(node, 0))
+end
+```
+
+### Navigate the Tree
+
+Traverse the syntax tree programmatically:
+
+<CodeGroup>
+
+```lua Navigate Up
+local node = vim.treesitter.get_node()
+if node then
+  local parent = node:parent()
+  while parent do
+    print('Parent:', parent:type())
+    parent = parent:parent()
+  end
+end
+```
+
+```lua Navigate Down
+local node = vim.treesitter.get_node()
+if node then
+  for child in node:iter_children() do
+    print('Child:', child:type())
+  end
+end
+```
+
+```lua Navigate Siblings
+local node = vim.treesitter.get_node()
+if node then
+  local next = node:next_named_sibling()
+  local prev = node:prev_named_sibling()
+  if next then print('Next:', next:type()) end
+  if prev then print('Prev:', prev:type()) end
+end
+```
+
+</CodeGroup>
+
+## Parsing and Language Trees
+
+### Get the Parser
+
+Access the language tree (parser) for a buffer:
+
+```lua
+-- Get parser for current buffer
+local parser = vim.treesitter.get_parser(0, 'lua')
+
+-- Get parser for specific buffer
+local parser = vim.treesitter.get_parser(bufnr, 'python')
+```
+
+### Parse the Buffer
+
+Parse to get the current syntax trees:
+
+```lua
+local parser = vim.treesitter.get_parser(0)
+local trees = parser:parse()
+
+-- Get the root node
+local root = trees[1]:root()
+print('Root type:', root:type())
+print('Root range:', root:range())
+```
+
+<Note>
+Treesitter parses incrementally. Calling `parse()` on an unchanged buffer returns the cached tree without extra work.
+</Note>
+
+### Parse Specific Range
+
+Parse only a portion of the buffer:
+
+```lua
+local parser = vim.treesitter.get_parser(0)
+-- Parse lines 10-50
+local trees = parser:parse({ 10, 50 })
+```
+
+## Practical Examples
+
+### Example 1: Find All Functions
+
+Locate all function definitions in the current buffer:
+
+```lua
+local parser = vim.treesitter.get_parser(0, 'python')
+local tree = parser:parse()[1]
+local root = tree:root()
+
+local query_str = [[
+  (function_definition
+    name: (identifier) @func_name)
+]]
+
+local query = vim.treesitter.query.parse('python', query_str)
+
+for id, node in query:iter_captures(root, 0) do
+  local name = vim.treesitter.get_node_text(node, 0)
+  local row = node:range()
+  print(string.format('Function "%s" at line %d', name, row + 1))
+end
+```
+
+### Example 2: Jump to Parent Function
+
+Create a command to jump to the containing function:
+
+```lua
+vim.api.nvim_create_user_command('JumpToFunction', function()
+  local node = vim.treesitter.get_node()
+  
+  while node do
+    if node:type() == 'function_definition' or 
+       node:type() == 'function_declaration' then
+      local row, col = node:range()
+      vim.api.nvim_win_set_cursor(0, { row + 1, col })
+      return
+    end
+    node = node:parent()
+  end
+  
+  print('No function found')
+end, {})
+```
+
+### Example 3: Inspect Node at Position
+
+Get information about any position in the buffer:
+
+```lua
+function inspect_position(row, col)
+  local node = vim.treesitter.get_node({
+    pos = { row, col }
+  })
+  
+  if node then
+    print('Type:', node:type())
+    print('Text:', vim.treesitter.get_node_text(node, 0))
+    print('Range:', vim.inspect({ node:range() }))
+    print('Named:', node:named())
+    print('Has errors:', node:has_error())
+  end
+end
+
+-- Inspect line 10, column 5
+inspect_position(10, 5)
+```
+
+## Interactive Inspection
+
+### InspectTree Command
+
+Open the tree-sitter inspector:
+
+```vim
+:InspectTree
+```
+
+**Key bindings in the inspector:**
+- `a` - Toggle anonymous nodes
+- `I` - Toggle language display
+- `o` - Toggle query editor
+- `<Enter>` - Jump to node in source buffer
+- `zo`, `zc` - Fold/unfold nodes
+
+### Get Captures at Cursor
+
+See what highlight captures apply at the cursor:
+
+```lua
+local captures = vim.treesitter.get_captures_at_cursor(0)
+print(vim.inspect(captures))
+```
+
+Or at a specific position:
+
+```lua
+local captures = vim.treesitter.get_captures_at_pos(0, 10, 5)
+for _, capture in ipairs(captures) do
+  print(capture.capture, capture.lang)
+end
+```
+
+## Handling Multiple Languages
+
+### Language Injections
+
+Treesitter automatically handles embedded languages (e.g., JavaScript in HTML):
+
+```lua
+-- Get parser (automatically detects injections)
+local parser = vim.treesitter.get_parser(0, 'html')
+local trees = parser:parse()
+
+-- Access child language trees
+for lang, child_tree in pairs(parser:children()) do
+  print('Injected language:', lang)
+end
+```
+
+### Disable Injections
+
+For performance, disable injection parsing:
+
+```lua
+local parser = vim.treesitter.get_parser(0, 'lua', {
+  injections = {}
+})
+```
+
+## Configuration Tips
+
+### Complete Init.lua Example
+
+```lua
+-- Enable Treesitter for specific filetypes
+local treesitter_filetypes = {
+  'lua', 'python', 'javascript', 'typescript',
+  'rust', 'go', 'c', 'cpp', 'html', 'css'
+}
+
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = treesitter_filetypes,
+  callback = function(args)
+    -- Enable highlighting
+    vim.treesitter.start(args.buf)
+    
+    -- Enable folding
+    vim.opt_local.foldmethod = 'expr'
+    vim.opt_local.foldexpr = 'v:lua.vim.treesitter.foldexpr()'
+    vim.opt_local.foldenable = false  -- Start with folds open
+  end
+})
+
+-- Keymap to inspect current node
+vim.keymap.set('n', '<leader>ti', function()
+  local node = vim.treesitter.get_node()
+  if node then
+    print('Type: ' .. node:type())
+    print('Text: ' .. vim.treesitter.get_node_text(node, 0))
+  end
+end, { desc = 'Treesitter: Inspect node' })
+
+-- Keymap to open tree inspector
+vim.keymap.set('n', '<leader>tt', ':InspectTree<CR>', 
+  { desc = 'Treesitter: Open inspector' })
+```
+
+### Performance Considerations
+
+<Warning>
+Treesitter parsing is asynchronous by default, using 3ms time segments to avoid blocking the UI.
+</Warning>
+
+For large files, you can adjust the timeout:
+
+```lua
+local parser = vim.treesitter.get_parser(0, 'lua', {
+  parse_timeout_ns = 5000000,  -- 5ms
+})
+```
+
+## Common Use Cases
+
+<CardGroup cols={2}>
+
+<Card title="Syntax Highlighting" icon="palette">
+```lua
+vim.treesitter.start(0)
+```
+Modern, accurate syntax highlighting
+</Card>
+
+<Card title="Code Folding" icon="folder">
+```lua
+vim.opt.foldmethod = 'expr'
+vim.opt.foldexpr = 'v:lua.vim.treesitter.foldexpr()'
+```
+Semantic code folding
+</Card>
+
+<Card title="Code Navigation" icon="compass">
+```lua
+local node = vim.treesitter.get_node()
+local parent = node:parent()
+```
+Navigate by syntax structure
+</Card>
+
+<Card title="Code Analysis" icon="magnifying-glass">
+```lua
+local query = vim.treesitter.query
+local matches = query:parse(lang, pattern)
+```
+Query and analyze code
+</Card>
+
+</CardGroup>
+
+## Troubleshooting
+
+### Highlighting Not Working
+
+1. Verify parser is installed: `:lua print(vim.treesitter.language.add('python'))`
+2. Check if highlighting is enabled: `:lua print(vim.b.ts_highlight)`
+3. Ensure queries exist: `:echo stdpath('data') . '/queries'`
+
+### Tree Not Parsing
+
+```lua
+-- Check for errors
+local parser = vim.treesitter.get_parser(0)
+local trees = parser:parse()
+local root = trees[1]:root()
+
+if root:has_error() then
+  print('Syntax errors in buffer')
+end
+```
+
+### Disable Treesitter
+
+To disable Treesitter for a buffer:
+
+```lua
+vim.treesitter.stop(0)
+```
+
+Or re-enable traditional syntax highlighting:
+
+```lua
+vim.treesitter.stop(0)
+vim.bo.syntax = 'on'
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+
+<Card title="Writing Queries" icon="code" href="/treesitter/queries">
+Learn to write Treesitter queries for highlighting and navigation
+</Card>
+
+<Card title="Language Injections" icon="layer-group" href="/treesitter/injections">
+Understand multi-language buffers and injections
+</Card>
+
+<Card title="API Reference" icon="book" href="/api/treesitter">
+Complete Treesitter API documentation
+</Card>
+
+<Card title="Highlight Groups" icon="palette" href="/treesitter/highlights">
+Standard Treesitter highlight groups and customization
+</Card>
+
+</CardGroup>

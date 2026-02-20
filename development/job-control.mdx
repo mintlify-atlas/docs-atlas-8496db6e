@@ -1,0 +1,646 @@
+---
+title: Job Control System
+description: Managing external processes and asynchronous job execution in Neovim
+---
+
+## Overview
+
+Neovim's job control system enables spawning and managing external processes asynchronously. This powers features like:
+- `:terminal` emulator
+- Language servers (LSP)
+- Linters and formatters
+- Async shell commands
+- RPC clients
+
+Jobs run independently of the editor, communicating through callbacks and streams without blocking user interaction.
+
+## Architecture
+
+The job control system is built on three layers:
+
+<Steps>
+
+### Event Loop Foundation
+libuv's process management and I/O primitives.
+
+### Process Abstraction
+`src/nvim/event/proc.*` - Unified interface for UV and PTY processes.
+
+### Job API
+`src/nvim/job.c` - High-level job management and callbacks.
+
+</Steps>
+
+## Process Types
+
+From `src/nvim/event/proc.h:10-35`:
+
+### UV Process (`kProcTypeUv`)
+
+Standard process spawned via libuv:
+- Full I/O redirection (stdin/stdout/stderr)
+- Cross-platform support
+- Exit status tracking
+
+### PTY Process (`kProcTypePty`)
+
+Pseudo-terminal process for interactive applications:
+- Single bidirectional PTY master/slave
+- Terminal emulation
+- Signal handling (SIGWINCH for resize)
+
+```c
+typedef struct {
+  ProcType type;              // kProcTypeUv or kProcTypePty
+  void *data;                 // User data
+  Loop *loop;                 // Event loop
+  MultiQueue *events;         // Event queue for callbacks
+  int pid;                    // Process ID
+  int status;                 // Exit status (-1 if running)
+  int refcount;               // Reference counter
+  char *cwd;                  // Working directory
+  char **argv;                // Command arguments
+  char *exepath;              // Executable path
+  
+  // I/O streams
+  Stream in;                  // stdin
+  Stream out;                 // stdout  
+  Stream err;                 // stderr
+  
+  // Callbacks
+  proc_cb cb;                 // Exit callback
+  // ...
+} Proc;
+```
+
+## Spawning Processes
+
+### Basic Process Spawn
+
+From `src/nvim/event/proc.c:43-92`:
+
+```c
+int proc_spawn(Proc *proc, bool in, bool out, bool err)
+{
+  // Initialize I/O pipes
+  if (in) {
+    uv_pipe_init(&proc->loop->uv, &proc->in.uv.pipe, 0);
+  }
+  if (out) {
+    uv_pipe_init(&proc->loop->uv, &proc->out.s.uv.pipe, 0);
+  }
+  if (err) {
+    uv_pipe_init(&proc->loop->uv, &proc->err.s.uv.pipe, 0);
+  }
+  
+  // Spawn based on process type
+  switch (proc->type) {
+    case kProcTypeUv:
+      status = libuv_proc_spawn((LibuvProc *)proc);
+      break;
+    case kProcTypePty:
+      status = pty_proc_spawn((PtyProc *)proc);
+      break;
+  }
+  
+  return status;
+}
+```
+
+**Parameters:**
+- `in` - Redirect stdin
+- `out` - Redirect stdout
+- `err` - Redirect stderr
+
+<Note>
+Forwarding stderr (`fwd_err`) contradicts processing it internally. PTY processes use special polling on Linux to avoid data loss on immediate exit.
+</Note>
+
+### Creating a Job
+
+High-level job creation:
+
+```c
+// Initialize job
+Job *job = job_create("make", argv, 
+  on_stdout, on_stderr, on_exit, 
+  maxmem, cwd, options, user_data);
+
+// Start the job
+if (job_start(job) == 0) {
+  // Job started successfully
+}
+```
+
+## Stream Communication
+
+### Stream Types
+
+From `src/nvim/event/stream.h`:
+
+**Read Stream (RStream):**
+- Async reading from process stdout/stderr
+- Buffered input with callbacks
+
+**Write Stream (WStream):**
+- Async writing to process stdin
+- Buffered output with backpressure
+
+### Reading from Process
+
+Set up output callback:
+
+```c
+void on_stdout(Stream *stream, RBuffer *buf, 
+               size_t count, void *data, bool eof)
+{
+  // Process 'count' bytes from buffer
+  char *output = rbuffer_read_ptr(buf, &count);
+  
+  // Handle output
+  process_output(output, count, data);
+  
+  // Consume processed bytes
+  rbuffer_consumed(buf, count);
+  
+  if (eof) {
+    // Stream closed
+    cleanup_stream(stream);
+  }
+}
+```
+
+<Warning>
+Always consume bytes from `RBuffer` using `rbuffer_consumed()`. Unread data accumulates until the buffer limit.
+</Warning>
+
+### Writing to Process
+
+Async write with callback:
+
+```c
+void on_write_complete(Stream *stream, void *data, int status)
+{
+  if (status < 0) {
+    // Write failed
+    handle_write_error(status);
+  }
+  xfree(data);
+}
+
+// Send data to process stdin
+char *data = xstrdup("input data\n");
+wstream_write(wstream, data, strlen(data), 
+              on_write_complete, data);
+```
+
+## Process Lifecycle
+
+### State Machine
+
+```
+  [Init]
+    |
+    v
+[Spawned] ---(data I/O)---> [Running]
+    |                           |
+    |                           v
+    |                      [Exit Signal]
+    |                           |
+    +---------------------------+
+    |
+    v
+[Cleanup] ---(refs=0)---> [Destroyed]
+```
+
+### Reference Counting
+
+From process management:
+
+```c
+// Increment reference (prevent early cleanup)
+proc_ref(proc);
+
+// Decrement reference (cleanup when refs=0)
+proc_unref(proc);
+```
+
+**References held by:**
+- Pending I/O streams
+- Active callbacks
+- External code holding process handle
+
+<Note>
+Processes are destroyed only when `refcount` reaches 0 AND the process has exited.
+</Note>
+
+### Exit Handling
+
+Exit callback invoked when process terminates:
+
+```c
+void on_job_exit(Job *job, int status, void *data)
+{
+  if (status == 0) {
+    // Success
+    handle_success(job);
+  } else if (status > 0) {
+    // Error exit code
+    handle_error(job, status);
+  } else {
+    // Killed by signal: status = -signal_num
+    handle_signal(job, -status);
+  }
+  
+  // Cleanup
+  job_close(job);
+}
+```
+
+## MultiQueue Integration
+
+Jobs use child MultiQueues for automatic event routing:
+
+```c
+Process *proc = &uvproc.process;
+MultiQueue *events = multiqueue_new_child(main_loop.events);
+proc->events = events;
+```
+
+**Benefits:**
+- Callbacks automatically route to `main_loop`
+- Per-process event isolation
+- Simplified cleanup when job exits
+
+**Example from `src/nvim/event/loop.c`:**
+
+```c
+void do_os_system(char *cmd, char **argv) {
+  // Create throw-away child queue for this process
+  Process *proc = &uvproc.process;
+  MultiQueue *events = multiqueue_new_child(main_loop.events);
+  proc->events = events;
+  
+  // Events automatically route to main_loop
+  proc_spawn(proc);
+}
+```
+
+## Job Control Patterns
+
+### Long-Running Job
+
+Language server or linter:
+
+```lua
+local job_id = vim.fn.jobstart(
+  {'pyls'},  -- Python language server
+  {
+    on_stdout = function(j, data, event)
+      handle_lsp_response(data)
+    end,
+    on_stderr = function(j, data, event)
+      log_error(data)
+    end,
+    on_exit = function(j, code, event)
+      if code ~= 0 then
+        vim.notify('LSP crashed: ' .. code)
+      end
+    end,
+    rpc = true,  -- RPC mode
+  }
+)
+```
+
+### One-Shot Command
+
+Run command and collect output:
+
+```lua
+local output = {}
+local job_id = vim.fn.jobstart(
+  {'git', 'status', '--short'},
+  {
+    stdout_buffered = true,
+    on_stdout = function(j, data, event)
+      output = data
+    end,
+    on_exit = function(j, code, event)
+      process_git_status(output, code)
+    end,
+  }
+)
+```
+
+### Interactive Terminal
+
+PTY process for terminal emulator:
+
+```lua
+local term_buf = vim.api.nvim_create_buf(false, true)
+local term_chan = vim.fn.termopen(
+  'bash',
+  {
+    on_exit = function(j, code, event)
+      vim.notify('Terminal exited: ' .. code)
+    end,
+  }
+)
+```
+
+## Process Killing
+
+From `src/nvim/event/proc.c:28-30`:
+
+### Graceful Termination
+
+```c
+#define KILL_TIMEOUT_MS 2000
+
+// For PTY processes: SIGHUP → wait → SIGTERM → wait → SIGKILL
+// For UV processes:  SIGTERM → wait → SIGKILL
+proc_stop(proc);
+```
+
+**Sequence:**
+
+<Steps>
+
+### Send SIGTERM (or SIGHUP for PTY)
+Allow clean shutdown.
+
+### Wait 2 seconds
+Give process time to handle signal.
+
+### Send SIGKILL
+Force termination if still running.
+
+</Steps>
+
+### Force Kill
+
+```lua
+-- Immediate SIGKILL
+vim.fn.jobstop(job_id)
+```
+
+<Warning>
+Force killing may leave resources in inconsistent state (files, sockets, child processes).
+</Warning>
+
+## Child Process Management
+
+From `src/nvim/event/loop.h:24-27`:
+
+```c
+struct loop {
+  // ...
+  kvec_t(Proc *) children;       // Active child processes
+  uv_signal_t children_watcher;  // SIGCHLD handler
+  uv_timer_t children_kill_timer; // Cleanup timer
+};
+```
+
+### Orphan Handling
+
+Nvim tracks all spawned children and cleans up orphans:
+
+```c
+void loop_watch_children(Loop *loop)
+{
+  // Register SIGCHLD handler
+  uv_signal_start(&loop->children_watcher, 
+                  on_sigchld, SIGCHLD);
+}
+
+void on_sigchld(uv_signal_t *handle, int signum)
+{
+  Loop *loop = handle->data;
+  
+  // Check all children for exit
+  for (size_t i = 0; i < kv_size(loop->children); i++) {
+    Proc *proc = kv_A(loop->children, i);
+    proc_check_exit(proc);
+  }
+}
+```
+
+## RPC Jobs
+
+Special job mode for msgpack-rpc communication:
+
+```lua
+local job_id = vim.fn.jobstart(
+  {'python', 'my_plugin.py'},
+  {
+    rpc = true,
+    on_exit = function(j, code, event)
+      print('Plugin exited')
+    end,
+  }
+)
+
+-- Call RPC method
+local result = vim.fn.rpcrequest(job_id, 'method_name', arg1, arg2)
+
+-- Send notification
+vim.fn.rpcnotify(job_id, 'event_name', data)
+```
+
+**RPC features:**
+- Bidirectional method calls
+- Notifications (fire-and-forget)
+- Built-in serialization (msgpack)
+- Channel multiplexing
+
+## Performance Considerations
+
+### Stream Buffering
+
+**Output buffering:**
+```lua
+{
+  stdout_buffered = true,  -- Wait for EOF, deliver full output
+  stderr_buffered = true,
+}
+```
+
+Vs. immediate callbacks (default):
+```lua
+{
+  on_stdout = function(j, data, event)
+    -- Called for each chunk (may be partial lines)
+  end,
+}
+```
+
+### Memory Limits
+
+Prevent runaway processes from exhausting memory:
+
+```c
+job_create(cmd, argv, 
+  on_stdout, on_stderr, on_exit,
+  maxmem,  // Max bytes to buffer (0 = unlimited)
+  // ...
+);
+```
+
+<Warning>
+If output exceeds `maxmem`, the job is terminated with SIGKILL and error code -1.
+</Warning>
+
+### Backpressure
+
+Write streams handle backpressure automatically:
+- Buffers writes if process is slow to consume
+- Pauses writing if buffer full
+- Resumes when buffer drains
+
+## Error Handling
+
+### Spawn Failures
+
+```lua
+local job_id = vim.fn.jobstart(cmd, opts)
+if job_id <= 0 then
+  if job_id == 0 then
+    error('Invalid arguments')
+  elseif job_id == -1 then
+    error('Command not executable')
+  end
+end
+```
+
+### I/O Errors
+
+```c
+void on_stdout(Stream *stream, RBuffer *buf,
+               size_t count, void *data, bool eof)
+{
+  if (count == 0 && eof) {
+    // Stream closed normally
+    return;
+  }
+  
+  if (stream->read_cb_error) {
+    // Read error occurred
+    handle_io_error(stream);
+    return;
+  }
+  
+  // Normal processing
+  process_data(buf, count);
+}
+```
+
+### Exit Code Interpretation
+
+From POSIX conventions:
+
+```lua
+function interpret_exit(code)
+  if code == 0 then
+    return 'success'
+  elseif code > 0 and code < 128 then
+    return 'error: ' .. code
+  elseif code >= 128 then
+    local sig = code - 128
+    return 'killed by signal: ' .. sig
+  elseif code < 0 then
+    return 'killed by signal: ' .. (-code)
+  end
+end
+```
+
+## Debugging
+
+### Enable Process Logging
+
+```bash
+NVIM_LOG_FILE=nvim.log nvim
+```
+
+Look for process spawn/exit events:
+```
+INFO: proc_spawn: pid=12345 cmd="make"
+INFO: proc_exit: pid=12345 status=0
+```
+
+### Inspect Active Jobs
+
+```lua
+-- List all jobs
+local jobs = vim.fn.getjobinfo()
+for _, job in ipairs(jobs) do
+  print(vim.inspect(job))
+end
+
+-- Get specific job info
+local info = vim.fn.getjobinfo(job_id)[1]
+print('PID: ' .. info.pid)
+print('Status: ' .. info.status)
+```
+
+### Common Issues
+
+**Job not starting:**
+- Check executable exists and is in PATH
+- Verify command has execute permission
+- Check for shell quoting issues
+
+**Output not appearing:**
+- Ensure `on_stdout`/`on_stderr` callbacks registered
+- Check if output is line-buffered (flush with `\n`)
+- Verify stream is not closed prematurely
+
+**Zombie processes:**
+- Always handle `on_exit` callback
+- Call `job_stop()` or `jobstop()` to cleanup
+- Check for reference leaks preventing cleanup
+
+## Advanced: PTY Process Details
+
+PTY processes require special handling:
+
+### Window Size
+
+Notify PTY of terminal size changes:
+
+```c
+void pty_proc_resize(PtyProc *ptyproc, int width, int height)
+{
+  struct winsize winsize = {
+    .ws_row = height,
+    .ws_col = width,
+  };
+  ioctl(ptyproc->master_fd, TIOCSWINSZ, &winsize);
+}
+```
+
+Sends `SIGWINCH` to child process.
+
+### Signal Handling
+
+PTY processes receive signals through the PTY:
+
+```lua
+-- Send Ctrl-C to terminal job
+vim.fn.chansend(term_chan, '\x03')
+```
+
+### Special Characters
+
+Control characters have special meaning:
+- `\x03` - SIGINT (Ctrl-C)
+- `\x04` - EOF (Ctrl-D)
+- `\x1A` - SIGTSTP (Ctrl-Z)
+
+## See Also
+
+- [Event Loop Architecture](/development/event-loop) - Core event processing
+- [Async Programming](/development/async-programming) - Async patterns
+- `:help job-control` - Job control API
+- `:help channel` - Channel communication
+- `:help terminal` - Terminal emulator
+- README.md:31 - Job control feature highlight

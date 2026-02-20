@@ -1,0 +1,338 @@
+---
+title: vim.inspect
+description: Human-readable data inspection and pretty-printing
+---
+
+## Overview
+
+`vim.inspect()` converts Lua values into human-readable string representations. It's the underlying implementation used by `vim.print()` and provides extensive options for customizing output format.
+
+## Basic Usage
+
+### vim.inspect()
+
+Get a human-readable representation of any Lua value.
+
+<ParamField path="x" type="any" required>
+  Value to inspect (any Lua type)
+</ParamField>
+
+<ParamField path="opts" type="table">
+  Optional configuration:
+  - `depth` (number): Maximum depth to traverse (default: `math.huge`)
+  - `newline` (string): Line separator (default: `"\n"`)
+  - `indent` (string): Indentation string (default: `"  "`)
+  - `process` (function): Custom value processor
+</ParamField>
+
+<ResponseField name="return" type="string">
+  String representation of the value
+</ResponseField>
+
+## Examples
+
+### Simple Values
+
+```lua Primitives
+vim.inspect(42)
+-- "42"
+
+vim.inspect("hello")
+-- '"hello"'
+
+vim.inspect(true)
+-- "true"
+
+vim.inspect(nil)
+-- "nil"
+```
+
+### Tables
+
+<CodeGroup>
+```lua Arrays
+vim.inspect({ 1, 2, 3, 4 })
+-- "{ 1, 2, 3, 4 }"
+```
+
+```lua Dictionaries
+vim.inspect({ name = "John", age = 30 })
+-- [[
+-- {
+--   age = 30,
+--   name = "John"
+-- }
+-- ]]
+```
+
+```lua Nested structures
+vim.inspect({
+  users = {
+    { id = 1, name = "Alice" },
+    { id = 2, name = "Bob" }
+  },
+  count = 2
+})
+-- [[
+-- {
+--   count = 2,
+--   users = {
+--     { id = 1, name = "Alice" },
+--     { id = 2, name = "Bob" }
+--   }
+-- }
+-- ]]
+```
+</CodeGroup>
+
+### Handling Special Cases
+
+```lua Circular references
+local t = { name = "root" }
+t.self = t
+vim.inspect(t)
+-- [[
+-- <1>{
+--   name = "root",
+--   self = <table 1>
+-- }
+-- ]]
+```
+
+```lua Empty table disambiguation
+-- Empty tables are lists by default
+vim.inspect({})
+-- "{}"
+
+-- Use vim.empty_dict() for empty dictionary
+vim.inspect(vim.empty_dict())
+-- "{}"
+```
+
+```lua Functions and userdata
+vim.inspect(function() end)
+-- "<function 1>"
+
+vim.inspect(vim.api)
+-- "<table 1>"
+```
+
+## Configuration Options
+
+### Depth Control
+
+Limit how deep nested tables are inspected:
+
+```lua
+local deep = { a = { b = { c = { d = { e = 5 } } } } }
+
+vim.inspect(deep, { depth = 2 })
+-- [[
+-- {
+--   a = {
+--     b = {...}
+--   }
+-- }
+-- ]]
+```
+
+### Custom Formatting
+
+```lua Compact single-line output
+vim.inspect({ 1, 2, 3 }, { newline = ' ', indent = '' })
+-- "{ 1, 2, 3 }"
+```
+
+```lua Custom indentation
+vim.inspect({ a = { b = 2 } }, { indent = '    ' })
+-- [[
+-- {
+--     a = {
+--         b = 2
+--     }
+-- }
+-- ]]
+```
+
+### Value Processing
+
+Transform values during inspection:
+
+```lua Filter sensitive data
+local data = {
+  username = "alice",
+  password = "secret123",
+  token = "xyz789"
+}
+
+local filtered = vim.inspect(data, {
+  process = function(item, path)
+    if type(item) == 'table' then
+      local result = {}
+      for k, v in pairs(item) do
+        if k ~= 'password' and k ~= 'token' then
+          result[k] = v
+        else
+          result[k] = '[REDACTED]'
+        end
+      end
+      return result
+    end
+    return item
+  end
+})
+-- [[
+-- {
+--   password = "[REDACTED]",
+--   token = "[REDACTED]",
+--   username = "alice"
+-- }
+-- ]]
+```
+
+## Advanced Features
+
+### Metatables
+
+Inspect includes metatables in output:
+
+```lua
+local mt = { __tostring = function() return "custom" end }
+local t = setmetatable({ data = 123 }, mt)
+
+vim.inspect(t)
+-- [[
+-- {
+--   data = 123,
+--   <metatable> = {
+--     __tostring = <function 1>
+--   }
+-- }
+-- ]]
+```
+
+### Special Keys
+
+vim.inspect provides special marker values:
+
+```lua
+-- inspect.KEY marks keys in process function
+vim.inspect.KEY
+
+-- inspect.METATABLE marks metatable tables
+vim.inspect.METATABLE
+```
+
+## Comparison with vim.print()
+
+`vim.print()` is a wrapper around `vim.inspect()` that automatically prints the result:
+
+<CodeGroup>
+```lua vim.inspect
+local result = vim.inspect({ a = 1, b = 2 })
+print(result)
+```
+
+```lua vim.print (equivalent)
+vim.print({ a = 1, b = 2 })
+```
+</CodeGroup>
+
+Use `vim.inspect()` when you need:
+- The string representation for further processing
+- Custom formatting options
+- To store the output
+
+Use `vim.print()` for:
+- Quick debugging output
+- Interactive exploration
+- REPL-style workflows
+
+## Common Use Cases
+
+### Debug Plugin Configuration
+
+```lua
+local config = require('my-plugin.config')
+vim.print(config.options)
+```
+
+### Log Data Structures
+
+```lua
+local function debug_log(label, data)
+  local log_file = io.open('/tmp/nvim-debug.log', 'a')
+  log_file:write(string.format("%s:\n%s\n\n", 
+    label, 
+    vim.inspect(data)
+  ))
+  log_file:close()
+end
+
+debug_log('LSP Response', response)
+```
+
+### Compare Tables
+
+```lua
+local before = { a = 1, b = 2 }
+local after = { a = 1, b = 3, c = 4 }
+
+print("Before:", vim.inspect(before))
+print("After:", vim.inspect(after))
+```
+
+### Inspect API Responses
+
+```lua
+local buffers = vim.api.nvim_list_bufs()
+vim.print(vim.iter(buffers)
+  :map(function(buf)
+    return {
+      bufnr = buf,
+      name = vim.api.nvim_buf_get_name(buf),
+      loaded = vim.api.nvim_buf_is_loaded(buf)
+    }
+  end)
+  :totable()
+)
+```
+
+## Implementation Details
+
+vim.inspect is based on [inspect.lua](https://github.com/kikito/inspect.lua) by Enrique García Cota. Key features:
+
+- **Handles cycles**: Circular references are detected and labeled
+- **Sorts keys**: Dictionary keys are sorted for consistent output  
+- **Type ordering**: Keys are grouped by type (numbers, booleans, strings, etc.)
+- **Identifier detection**: String keys that are valid Lua identifiers are unquoted
+- **Smart quotes**: Uses single quotes when strings contain double quotes
+
+## Performance Considerations
+
+1. **Large tables**: Set `depth` limit for performance with deeply nested structures
+2. **Frequent calls**: Cache inspect results when debugging in hot paths
+3. **Production code**: Remove inspect calls or guard with debug flags
+
+```lua Example with depth limit
+local large_table = generate_large_nested_table()
+vim.inspect(large_table, { depth = 3 })  -- Limit traversal depth
+```
+
+## Related Functions
+
+- **vim.print()** - Print inspected values directly
+- **vim.pretty_print()** - Alias for vim.print()
+- **:lua =expr** - Command-line shortcut that uses vim.inspect()
+
+```lua REPL-style usage
+:lua =vim.api.nvim_list_bufs()
+-- Equivalent to:
+:lua print(vim.inspect(vim.api.nvim_list_bufs()))
+```
+
+## See Also
+
+- [inspect.lua documentation](https://github.com/kikito/inspect.lua)
+- [vinspect](https://github.com/mpeterv/vinspect) - Alternative inspector
+- [vim.print()](/lua-api/vim-print) - Convenience wrapper

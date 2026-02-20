@@ -1,0 +1,636 @@
+---
+title: Custom Queries
+description: Create and use custom Treesitter queries for highlighting, textobjects, and more
+---
+
+Treesitter queries allow you to extract information from parsed syntax trees. They're used for syntax highlighting, code folding, textobjects, and more.
+
+## Query Syntax Basics
+
+Queries are written in a Lisp-like S-expression syntax:
+
+```scheme
+; Match function declarations
+(function_declaration
+  name: (identifier) @function.name
+  parameters: (parameters) @function.params)
+
+; Match any identifier
+(identifier) @variable
+
+; Match literal keywords
+[
+  "if"
+  "else"
+  "while"
+] @keyword
+```
+
+## Creating Queries in Lua
+
+### vim.treesitter.query.parse()
+
+Parse a query string and return a Query object.
+
+<ParamField path="lang" type="string" required>
+  Language to use for the query
+</ParamField>
+
+<ParamField path="query" type="string" required>
+  Query text in S-expression syntax
+</ParamField>
+
+<CodeGroup>
+```lua Basic Query
+local query = vim.treesitter.query.parse('lua', [[
+  (function_declaration
+    name: (identifier) @function.name)
+]])
+
+local parser = vim.treesitter.get_parser(0, 'lua')
+local tree = parser:parse()[1]
+local root = tree:root()
+
+for id, node in query:iter_captures(root, 0) do
+  local capture_name = query.captures[id]
+  local text = vim.treesitter.get_node_text(node, 0)
+  print(capture_name, text)
+end
+```
+
+```lua With Predicates
+local query = vim.treesitter.query.parse('lua', [[
+  ((identifier) @constant
+    (#match? @constant "^[A-Z_]+$"))
+  
+  ((identifier) @variable.builtin
+    (#any-of? @variable.builtin "self" "_G" "_ENV"))
+]])
+```
+
+```lua With Directives
+local query = vim.treesitter.query.parse('lua', [[
+  ((comment) @comment.todo
+    (#match? @comment.todo "TODO")
+    (#set! priority 110))
+  
+  ((string) @string.special
+    (#offset! @string.special 0 1 0 -1))
+]])
+```
+</CodeGroup>
+
+### vim.treesitter.query.get()
+
+Get a runtime query from `runtimepath`.
+
+```lua
+-- Get highlights query for Lua
+local query = vim.treesitter.query.get('lua', 'highlights')
+
+if not query then
+  print("No highlights query found")
+  return
+end
+
+-- Use the query
+local tree = vim.treesitter.get_parser(0):parse()[1]
+for id, node in query:iter_captures(tree:root(), 0) do
+  print(query.captures[id])
+end
+```
+
+### vim.treesitter.query.set()
+
+Override or extend runtime queries.
+
+```lua
+-- Enable spellchecking for C identifiers
+vim.treesitter.query.set('c', 'highlights', [[
+  ;inherits c
+  (identifier) @spell
+]])
+
+-- Add custom textobjects
+vim.treesitter.query.set('lua', 'textobjects', [[
+  (function_declaration) @function.outer
+  (function_declaration
+    body: (block) @function.inner)
+]])
+```
+
+## Iterating Matches
+
+### Query:iter_captures()
+
+Iterate over all captures from all matches.
+
+<ParamField path="node" type="TSNode" required>
+  Root node to search under
+</ParamField>
+
+<ParamField path="source" type="integer|string" required>
+  Buffer number or string to extract text from
+</ParamField>
+
+<ParamField path="start_row" type="integer" optional>
+  Starting line for search (defaults to node:start())
+</ParamField>
+
+<ParamField path="end_row" type="integer" optional>
+  Ending line for search (defaults to node:end_())
+</ParamField>
+
+<ResponseField name="Returns">
+  Iterator yielding: capture_id, node, metadata, match
+</ResponseField>
+
+```lua
+local query = vim.treesitter.query.parse('lua', [[
+  (function_declaration
+    name: (identifier) @name
+    parameters: (parameters) @params) @function
+]])
+
+local tree = vim.treesitter.get_parser(0):parse()[1]
+
+for id, node, metadata in query:iter_captures(tree:root(), 0) do
+  local name = query.captures[id]
+  local text = vim.treesitter.get_node_text(node, 0)
+  local row1, col1, row2, col2 = node:range()
+  
+  print(string.format("%s: %s [%d:%d - %d:%d]", 
+    name, text, row1, col1, row2, col2))
+  
+  -- Access metadata from directives
+  if metadata.priority then
+    print("  Priority:", metadata.priority)
+  end
+end
+```
+
+### Query:iter_matches()
+
+Iterate over complete matches (all captures at once).
+
+```lua
+local query = vim.treesitter.query.parse('lua', [[
+  (function_declaration
+    name: (identifier) @name
+    parameters: (parameters) @params)
+]])
+
+local tree = vim.treesitter.get_parser(0):parse()[1]
+
+for pattern, match, metadata in query:iter_matches(tree:root(), 0) do
+  print("Match for pattern", pattern)
+  
+  for id, nodes in pairs(match) do
+    local name = query.captures[id]
+    print("  Capture:", name)
+    
+    for _, node in ipairs(nodes) do
+      local text = vim.treesitter.get_node_text(node, 0)
+      print("    Text:", text)
+    end
+  end
+end
+```
+
+## Built-in Predicates
+
+Predicates conditionally match nodes based on their content.
+
+### String Matching
+
+<CodeGroup>
+```scheme eq? - Exact Match
+; Match "self" identifier
+((identifier) @variable.builtin
+  (#eq? @variable.builtin "self"))
+
+; Compare two captures
+((node1) @left (node2) @right
+  (#eq? @left @right))
+```
+
+```scheme match? - Regex Match
+; Match SCREAMING_SNAKE_CASE constants
+((identifier) @constant
+  (#match? @constant "^[A-Z_]+$"))
+
+; Match TODO comments
+((comment) @comment.todo
+  (#match? @comment.todo "TODO"))
+```
+
+```scheme lua-match? - Lua Pattern
+; Match numeric identifiers
+((identifier) @number
+  (#lua-match? @number "^%d+$"))
+```
+
+```scheme contains? - Substring Match
+; Match identifiers containing "test"
+((identifier) @test
+  (#contains? @test "test"))
+
+; Match multiple substrings
+((identifier) @api
+  (#contains? @api "get" "set"))
+```
+</CodeGroup>
+
+### Multiple Values
+
+```scheme
+; Match any of these built-in values
+((identifier) @variable.builtin
+  (#any-of? @variable.builtin 
+    "self" "super" "this" "_G" "_ENV"))
+
+; More efficient than multiple #eq? predicates
+((keyword) @keyword.loop
+  (#any-of? @keyword.loop "for" "while" "repeat"))
+```
+
+### Tree Structure
+
+<CodeGroup>
+```scheme has-ancestor? - Check Ancestors
+; Match "end" only in repeat statements
+((identifier) @variable.builtin
+  (#any-of? @variable.builtin "begin" "end")
+  (#has-ancestor? @variable.builtin range_expression))
+```
+
+```scheme has-parent? - Check Parent
+; Match field identifiers in specific contexts
+(((field_expression
+     (field_identifier) @method)) @_parent
+  (#has-parent? @_parent template_method function_declarator))
+```
+</CodeGroup>
+
+### Negation
+
+All predicates support `not-` prefix:
+
+```scheme
+; Match identifiers that are NOT all caps
+((identifier) @variable
+  (#not-match? @variable "^[A-Z_]+$"))
+
+; Match identifiers that are NOT built-ins
+((identifier) @variable
+  (#not-any-of? @variable "self" "super" "this"))
+```
+
+### Quantifiers and any-*
+
+For quantified patterns (capturing multiple nodes), use `any-*` versions:
+
+```scheme
+; Match multi-line comments containing TODO
+; (regular #match? requires ALL lines to match)
+(((comment)+ @comment)
+  (#any-match? @comment "TODO"))
+
+; At least one comment must contain "FIXME"
+(((comment)+ @comment.error)
+  (#any-match? @comment.error "FIXME"))
+```
+
+## Built-in Directives
+
+Directives set metadata or perform side effects.
+
+### set! - Set Metadata
+
+```scheme
+; Set capture-specific metadata
+((identifier) @constant
+  (#match? @constant "^[A-Z_]+$")
+  (#set! @constant kind "constant"))
+
+; Set match-level metadata
+((function_declaration) @function
+  (#set! type "function"))
+
+; Set highlight priority
+((comment) @comment
+  (#set! priority 110))
+```
+
+### offset! - Adjust Range
+
+Adjust the range of a capture:
+
+```scheme
+; Exclude quote characters from string
+((string) @string.content
+  (#offset! @string.content 0 1 0 -1))
+
+; Parameters: start_row, start_col, end_row, end_col (relative)
+```
+
+### gsub! - Transform Text
+
+Transform captured text using Lua patterns:
+
+```scheme
+; Extract extension from filename
+((filename) @extension
+  (#gsub! @extension ".*%.(.*)" "%1"))
+
+; Remove prefix
+((identifier) @name
+  (#gsub! @name "^m_" ""))
+```
+
+### trim! - Trim Whitespace
+
+```scheme
+; Trim blank lines from end (default)
+((block) @fold
+  (#trim! @fold))
+
+; Trim blank lines from both sides
+((block) @fold
+  (#trim! @fold 1 0 1 0))
+
+; Trim all whitespace
+((block) @fold
+  (#trim! @fold 1 1 1 1))
+
+; Parameters: trim_start_lines, trim_start_chars,
+;            trim_end_lines, trim_end_chars
+```
+
+## Custom Predicates and Directives
+
+### Adding Custom Predicates
+
+```lua
+-- Add predicate to check if number is even
+vim.treesitter.query.add_predicate('even?', function(
+  match, pattern, source, predicate, metadata
+)
+  local capture_id = predicate[2]
+  local nodes = match[capture_id]
+  
+  for _, node in ipairs(nodes) do
+    local text = vim.treesitter.get_node_text(node, source)
+    local num = tonumber(text)
+    if not num or num % 2 ~= 0 then
+      return false
+    end
+  end
+  
+  return true
+end, { force = true, all = true })
+
+-- Use in query
+local query = vim.treesitter.query.parse('lua', [[
+  ((number) @even
+    (#even? @even))
+]])
+```
+
+### Adding Custom Directives
+
+```lua
+-- Add directive to log capture info
+vim.treesitter.query.add_directive('log!', function(
+  match, pattern, source, predicate, metadata
+)
+  local capture_id = predicate[2]
+  local nodes = match[capture_id]
+  
+  for _, node in ipairs(nodes) do
+    local text = vim.treesitter.get_node_text(node, source)
+    print(string.format("Captured: %s at %d:%d", 
+      text, node:range()))
+  end
+end, { force = true, all = true })
+
+-- Use in query
+local query = vim.treesitter.query.parse('lua', [[
+  ((function_declaration) @func
+    (#log! @func))
+]])
+```
+
+### List Available Predicates/Directives
+
+```lua
+-- List all predicates
+local predicates = vim.treesitter.query.list_predicates()
+for _, pred in ipairs(predicates) do
+  print(pred)
+end
+
+-- List all directives
+local directives = vim.treesitter.query.list_directives()
+for _, dir in ipairs(directives) do
+  print(dir)
+end
+```
+
+## Query Files
+
+### File Location
+
+Query files live in `queries/{lang}/{query_name}.scm`:
+
+```
+queries/
+├── lua/
+│   ├── highlights.scm
+│   ├── folds.scm
+│   ├── injections.scm
+│   └── textobjects.scm
+├── python/
+│   ├── highlights.scm
+│   └── folds.scm
+└── c/
+    ├── highlights.scm
+    └── injections.scm
+```
+
+### Query Modelines
+
+Control query loading behavior with modeline comments:
+
+```scheme
+;; inherits: typescript,jsx
+;; extends
+
+; Your query patterns here...
+```
+
+<ParamField path="inherits" type="string">
+  Inherit queries from other languages. Use `(lang)` for optional inheritance.
+</ParamField>
+
+<ParamField path="extends" type="flag">
+  Extend existing queries instead of replacing them.
+</ParamField>
+
+### Example: Highlights Query
+
+```scheme
+;; highlights.scm for Lua
+
+; Functions
+(function_declaration
+  name: (identifier) @function)
+
+(function_call
+  name: (identifier) @function.call)
+
+; Variables
+(identifier) @variable
+
+; Built-ins
+((identifier) @variable.builtin
+  (#any-of? @variable.builtin "self" "_G" "_ENV"))
+
+; Keywords
+[
+  "function"
+  "end"
+  "local"
+] @keyword
+
+[
+  "if"
+  "then"
+  "else"
+  "elseif"
+] @keyword.conditional
+
+[
+  "for"
+  "while"
+  "repeat"
+  "until"
+] @keyword.repeat
+
+"return" @keyword.return
+
+; Operators
+[
+  "+" "-" "*" "/" "%"
+  "==" "~=" "<" ">" "<=" ">="
+  "and" "or" "not"
+] @operator
+
+; Strings and numbers
+(string) @string
+(number) @number
+(boolean) @boolean
+
+; Comments
+(comment) @comment
+
+; TODO comments
+((comment) @comment.todo
+  (#match? @comment.todo "TODO|FIXME|HACK")
+  (#set! priority 110))
+```
+
+### Example: Folds Query
+
+```scheme
+;; folds.scm for Lua
+
+[
+  (do_statement)
+  (while_statement)
+  (repeat_statement)
+  (if_statement)
+  (for_statement)
+  (function_declaration)
+  (function_definition)
+  (table_constructor)
+] @fold
+```
+
+## Query Editor
+
+Neovim includes an interactive query editor:
+
+```vim
+:EditQuery highlights
+:EditQuery lua highlights
+```
+
+```lua
+-- Open query editor programmatically
+vim.treesitter.query.edit('lua')
+```
+
+<Tip>
+In the query editor:
+- Move cursor to a capture name (e.g., `@function`) to highlight matching nodes
+- Use `:write` to save the query
+- Query files are saved to your config directory
+</Tip>
+
+## Best Practices
+
+<Warning>
+**Always provide source to iter_* methods**
+
+Queries with predicates require the source buffer/string to evaluate:
+
+```lua
+-- ❌ Wrong: source missing with predicates
+for id, node in query:iter_captures(root) do
+  -- Predicates won't work!
+end
+
+-- ✅ Correct: provide source
+for id, node in query:iter_captures(root, bufnr) do
+  -- Predicates work properly
+end
+```
+</Warning>
+
+<Tip>
+**Use any-of? for multiple values**
+
+```scheme
+; ❌ Less efficient
+((identifier) @builtin (#eq? @builtin "self"))
+((identifier) @builtin (#eq? @builtin "super"))
+((identifier) @builtin (#eq? @builtin "this"))
+
+; ✅ Better
+((identifier) @builtin
+  (#any-of? @builtin "self" "super" "this"))
+```
+</Tip>
+
+<Tip>
+**Set priority for overlapping matches**
+
+When multiple patterns match the same range:
+
+```scheme
+; Default priority is 100
+(identifier) @variable
+
+; Higher priority wins
+((identifier) @variable.builtin
+  (#any-of? @variable.builtin "self" "_G")
+  (#set! priority 110))
+```
+</Tip>
+
+## See Also
+
+- [API Reference](/treesitter/api) - Core Treesitter APIs
+- [Code Folding](/treesitter/folds) - Using fold queries
+- [Text Objects](/treesitter/textobjects) - Creating textobject queries

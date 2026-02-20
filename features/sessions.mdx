@@ -1,0 +1,461 @@
+---
+title: Session Management
+description: Save and restore your entire Neovim editing session including windows, tabs, and settings
+---
+
+Neovim's session management allows you to save your entire editing environment—window layouts, buffer list, options, and more—and restore it later for seamless workflow continuation.
+
+## Sessions vs Views
+
+<Tabs>
+  <Tab title="Session">
+    A **Session** saves the state of all windows, tabs, and global settings:
+    - Window layout across all tabs
+    - All loaded buffers
+    - Global mappings and options
+    - Current directory
+    - Global variables
+    
+    Use sessions to save entire project states.
+  </Tab>
+  
+  <Tab title="View">
+    A **View** saves the state of a single window:
+    - Cursor position
+    - Folds
+    - Local options
+    - Local mappings
+    - Scroll position
+    
+    Use views to save per-file editing states.
+  </Tab>
+</Tabs>
+
+## Creating Sessions
+
+### Basic Session Commands
+
+```vim
+:mksession Session.vim          " Create session file
+:mksession! Session.vim         " Overwrite existing session
+:mksession ~/sessions/project.vim  " Save in specific location
+```
+
+<Note>
+If no filename is given, the default name is `Session.vim` in the current directory.
+</Note>
+
+### What Gets Saved
+
+By default, sessions save:
+
+<Steps>
+  <Step title="Global settings">
+    Mappings and options (if `options` in `sessionoptions`)
+  </Step>
+  
+  <Step title="Global variables">
+    Variables starting with uppercase letter (if `globals` in `sessionoptions`)
+  </Step>
+  
+  <Step title="All tabs and windows">
+    Window layout, sizes, and positions
+  </Step>
+  
+  <Step title="All buffers">
+    Including hidden buffers (if `buffers` in `sessionoptions`)
+  </Step>
+  
+  <Step title="Working directory">
+    Current directory or session file location
+  </Step>
+</Steps>
+
+## Loading Sessions
+
+### From Command Line
+
+```bash
+nvim -S Session.vim
+nvim -S ~/sessions/project.vim
+```
+
+### From Within Neovim
+
+```vim
+:source Session.vim
+:source ~/sessions/project.vim
+```
+
+<Tip>
+Create a command to quickly load your last session:
+```vim
+command! -nargs=0 Last source ~/sessions/last.vim
+```
+</Tip>
+
+## Session Options
+
+Configure what gets saved with `sessionoptions`:
+
+```vim
+:set sessionoptions=blank,buffers,curdir,folds,help,tabpages,winsize
+```
+
+| Option | Saves |
+|--------|-------|
+| `blank` | Empty windows |
+| `buffers` | Hidden and unloaded buffers |
+| `curdir` | Current directory |
+| `folds` | Manually created folds |
+| `globals` | Global variables (uppercase with lowercase) |
+| `help` | Help windows |
+| `localoptions` | Options local to window/buffer |
+| `options` | All options and mappings |
+| `resize` | Screen size |
+| `sesdir` | Set working directory to session file location |
+| `tabpages` | All tab pages |
+| `terminal` | Terminal windows |
+| `winpos` | Window position (GUI) |
+| `winsize` | Window sizes |
+
+### Recommended Settings
+
+```vim
+" Minimal session (faster loading)
+set sessionoptions=buffers,curdir,tabpages,winsize
+
+" Complete session (everything)
+set sessionoptions=blank,buffers,curdir,folds,help,tabpages,winsize,winpos,terminal
+
+" Project-focused session
+set sessionoptions=curdir,folds,tabpages,winsize
+```
+
+## Working with Views
+
+### Save and Load Views
+
+```vim
+:mkview             " Save view for current window
+:mkview 1           " Save as view slot 1 (1-9)
+:mkview ~/.vim/views/myfile.vim  " Save to specific file
+
+:loadview           " Load default view
+:loadview 1         " Load view from slot 1
+```
+
+<Note>
+Views are stored in the directory specified by `viewdir` option (default: `~/.local/state/nvim/view/`).
+</Note>
+
+### Automatic View Saving
+
+Save and restore views automatically:
+
+```vim
+autocmd BufWinLeave *.* mkview
+autocmd BufWinEnter *.* silent! loadview
+```
+
+<Tip>
+For specific filetypes only:
+```vim
+autocmd BufWinLeave *.c,*.cpp,*.py mkview
+autocmd BufWinEnter *.c,*.cpp,*.py silent! loadview
+```
+</Tip>
+
+## Advanced Session Management
+
+### Auto-save Current Session
+
+Automatically save the current session:
+
+```vim
+" Save session on exit
+autocmd VimLeavePre * mksession! ~/.vim/sessions/last.vim
+
+" Or use v:this_session to update current session
+autocmd VimLeavePre * if v:this_session != '' | 
+  \ execute 'mksession! ' . v:this_session | endif
+```
+
+### Session Management Functions
+
+```vim
+" Quick session save/load
+function! SaveSession(name)
+  let session_path = expand('~/.vim/sessions/' . a:name . '.vim')
+  execute 'mksession! ' . session_path
+  echo 'Session saved: ' . session_path
+endfunction
+
+function! LoadSession(name)
+  let session_path = expand('~/.vim/sessions/' . a:name . '.vim')
+  if filereadable(session_path)
+    execute 'source ' . session_path
+    echo 'Session loaded: ' . session_path
+  else
+    echo 'Session not found: ' . session_path
+  endif
+endfunction
+
+command! -nargs=1 SS call SaveSession(<f-args>)
+command! -nargs=1 SL call LoadSession(<f-args>)
+
+" Usage:
+" :SS myproject    " Save session as 'myproject'
+" :SL myproject    " Load 'myproject' session
+```
+
+### Update Current Session
+
+```vim
+" Map F2 to save current session
+nnoremap <F2> :wa<Bar>exe "mksession! " .. v:this_session<CR>
+
+" Or create a command
+command! UpdateSession execute 'mksession! ' . v:this_session
+```
+
+<Note>
+`v:this_session` contains the filename of the current session, or is empty if no session is loaded.
+</Note>
+
+## Practical Session Workflows
+
+### Per-Project Sessions
+
+<Steps>
+  <Step title="Create project structure">
+    ```bash
+    mkdir -p ~/.vim/sessions
+    ```
+  </Step>
+  
+  <Step title="Save project session">
+    ```vim
+    " Open your project files and arrange windows
+    :cd ~/projects/myapp
+    :mksession! ~/.vim/sessions/myapp.vim
+    ```
+  </Step>
+  
+  <Step title="Create loading shortcuts">
+    ```vim
+    " In init.vim
+    command! ProjectA source ~/.vim/sessions/myapp.vim
+    command! ProjectB source ~/.vim/sessions/other.vim
+    ```
+  </Step>
+  
+  <Step title="Quick switch">
+    ```vim
+    :ProjectA    " Switch to myapp
+    :ProjectB    " Switch to other project
+    ```
+  </Step>
+</Steps>
+
+### Session Browser
+
+Create a simple session browser:
+
+```vim
+function! ListSessions()
+  let sessions = glob('~/.vim/sessions/*.vim', 0, 1)
+  if empty(sessions)
+    echo 'No sessions found'
+    return
+  endif
+  
+  echo 'Available sessions:'
+  for i in range(len(sessions))
+    echo (i+1) . '. ' . fnamemodify(sessions[i], ':t:r')
+  endfor
+  
+  let choice = input('Load session (number): ')
+  if choice =~ '^\d\+$' && choice > 0 && choice <= len(sessions)
+    execute 'source' sessions[choice - 1]
+  endif
+endfunction
+
+command! Sessions call ListSessions()
+```
+
+## Session Events
+
+React to session loading:
+
+```vim
+" SessionLoadPost fires after a session is loaded
+autocmd SessionLoadPost * echo 'Session loaded successfully'
+
+" Use SessionLoad variable to detect session loading
+autocmd VimEnter * nested
+  \ if exists('g:SessionLoad') |
+  \   echom 'Loading from session' |
+  \ endif
+```
+
+<Note>
+The `SessionLoad` variable is set to 1 while a session file is being loaded.
+</Note>
+
+## Session Extra Files
+
+Load additional setup after a session:
+
+```vim
+" Create Session.vimx for extra commands
+" If Session.vim exists, Session.vimx will be sourced after it
+
+" Example Session.vimx:
+" Open specific files
+edit TODO.md
+vsplit NOTES.md
+
+" Run project-specific commands
+Terminal npm run dev
+```
+
+## Combining Sessions and ShaDa
+
+**Sessions** save your workspace layout.
+**ShaDa** (`:help shada`) saves:
+- Command history
+- Search history
+- Registers
+- Marks
+- Global variables
+
+Together they provide complete state restoration:
+
+```vim
+" Save both
+:mksession! ~/sessions/project.vim
+:wshada! ~/sessions/project.shada
+
+" Load both
+:source ~/sessions/project.vim
+:rshada ~/sessions/project.shada
+```
+
+## Example Configurations
+
+### Minimal Setup
+
+```vim
+" Auto-save session on exit
+autocmd VimLeavePre * if v:this_session != ''
+  \ | execute 'mksession! ' . v:this_session
+  \ | endif
+
+" Quick session management
+nnoremap <leader>ss :mksession! Session.vim<CR>
+nnoremap <leader>sl :source Session.vim<CR>
+```
+
+### Advanced Setup
+
+```vim
+" Session directory
+let g:session_dir = expand('~/.config/nvim/sessions')
+
+" Create directory if it doesn't exist
+if !isdirectory(g:session_dir)
+  call mkdir(g:session_dir, 'p')
+endif
+
+" Session options
+set sessionoptions=curdir,folds,tabpages,winsize,terminal
+
+" Auto-save on exit
+autocmd VimLeavePre * if v:this_session != ''
+  \ | execute 'mksession! ' . v:this_session
+  \ | endif
+
+" Session commands
+command! -nargs=1 SessionSave 
+  \ execute 'mksession! ' . g:session_dir . '/' . <q-args> . '.vim'
+command! -nargs=1 SessionLoad 
+  \ execute 'source ' . g:session_dir . '/' . <q-args> . '.vim'
+command! SessionList 
+  \ echo join(map(glob(g:session_dir . '/*.vim', 0, 1), 
+  \ 'fnamemodify(v:val, ":t:r")'), "\n")
+
+" Key mappings
+nnoremap <leader>ss :SessionSave 
+nnoremap <leader>sl :SessionLoad 
+nnoremap <leader>sL :SessionList<CR>
+nnoremap <leader>su :execute 'mksession! ' . v:this_session<CR>
+```
+
+### Git Branch Sessions
+
+Automatic per-branch sessions:
+
+```vim
+function! GetGitBranch()
+  let branch = system('git rev-parse --abbrev-ref HEAD 2>/dev/null')
+  return substitute(branch, '\n', '', 'g')
+endfunction
+
+function! LoadGitSession()
+  let branch = GetGitBranch()
+  if !empty(branch)
+    let session_file = getcwd() . '/.vim-session-' . branch . '.vim'
+    if filereadable(session_file)
+      execute 'source ' . session_file
+    endif
+  endif
+endfunction
+
+function! SaveGitSession()
+  let branch = GetGitBranch()
+  if !empty(branch)
+    let session_file = getcwd() . '/.vim-session-' . branch . '.vim'
+    execute 'mksession! ' . session_file
+  endif
+endfunction
+
+autocmd VimEnter * nested call LoadGitSession()
+autocmd VimLeavePre * call SaveGitSession()
+```
+
+## Troubleshooting
+
+### Session Fails to Load
+
+```vim
+" Debug session loading
+:set verbose=9
+:source Session.vim
+
+" Common issues:
+" - Plugin not loaded yet
+" - Colorscheme not found
+" - File paths changed
+```
+
+### Clean Up Old Sessions
+
+```bash
+# Remove sessions older than 30 days
+find ~/.vim/sessions -name '*.vim' -mtime +30 -delete
+```
+
+### Session Loading is Slow
+
+```vim
+" Reduce what gets saved
+set sessionoptions=curdir,tabpages,winsize
+
+" Don't save large buffers
+set sessionoptions-=buffers
+```
+
+<Tip>
+Use `:set sessionoptions?` to see current settings and experiment with removing options to speed up loading.
+</Tip>

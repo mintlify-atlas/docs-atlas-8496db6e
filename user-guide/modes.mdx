@@ -1,0 +1,335 @@
+---
+title: Vim Modes
+description: Understanding Neovim's different modes and how to switch between them
+---
+
+## Introduction to Modes
+
+Vim has **seven basic modes** that determine how your keystrokes are interpreted. Understanding modes is fundamental to mastering Vim.
+
+## Basic Modes
+
+### Normal Mode
+
+**Default mode** when you start Vim. In Normal mode, you can:
+- Navigate the document
+- Execute commands
+- Delete, copy, and paste text
+- Enter other modes
+
+```vim
+" Press ESC or CTRL-[ to return to Normal mode from any mode
+<Esc>
+CTRL-[
+```
+
+<Tip>
+Press `<Esc>` twice to ensure you're in Normal mode, especially if you're lost. You'll see a screen flash or hear a bell when already in Normal mode.
+</Tip>
+
+### Insert Mode
+
+In Insert mode, text you type is inserted into the buffer.
+
+<Tabs>
+  <Tab title="Enter Insert Mode">
+    | Command | Behavior |
+    |---------|----------|
+    | `i` | Insert before cursor |
+    | `I` | Insert at start of line |
+    | `a` | Append after cursor |
+    | `A` | Append at end of line |
+    | `o` | Open line below |
+    | `O` | Open line above |
+    | `c{motion}` | Change (delete and enter insert mode) |
+    | `C` | Change to end of line |
+    | `s` | Substitute character |
+    | `S` | Substitute line |
+  </Tab>
+  
+  <Tab title="Exit Insert Mode">
+    ```vim
+    <Esc>         " Return to Normal mode
+    CTRL-[        " Alternative to <Esc>
+    CTRL-C        " Quick exit (may skip some autocommands)
+    ```
+  </Tab>
+</Tabs>
+
+<Note>
+When 'showmode' is on, `-- INSERT --` appears at the bottom of the window.
+</Note>
+
+### Visual Mode
+
+Like Normal mode, but movement commands extend a highlighted area.
+
+<Steps>
+  <Step title="Enter Visual Mode">
+    | Command | Type |
+    |---------|------|
+    | `v` | Character-wise visual mode |
+    | `V` | Line-wise visual mode |
+    | `CTRL-V` | Block-wise visual mode |
+  </Step>
+  
+  <Step title="Use Visual Mode">
+    1. Enter visual mode with `v`, `V`, or `CTRL-V`
+    2. Move cursor to extend selection
+    3. Execute a command (like `d` to delete, `y` to yank, `c` to change)
+  </Step>
+  
+  <Step title="Exit Visual Mode">
+    ```vim
+    <Esc>         " Return to Normal mode
+    v, V, CTRL-V  " Toggle off the same mode
+    ```
+  </Step>
+</Steps>
+
+```vim
+" Examples
+viw           " Visually select inner word
+V3j           " Visually select 3 lines down
+CTRL-V5l      " Visually select block 5 columns wide
+```
+
+<Tip>
+Press `gv` to reselect the last visual selection!
+</Tip>
+
+### Command-line Mode
+
+Enter one line of text at the bottom of the window for Ex commands, searches, or filters.
+
+<Tabs>
+  <Tab title="Enter Command-line Mode">
+    | Key | Purpose |
+    |-----|----------|
+    | `:` | Execute Ex command |
+    | `/` | Search forward |
+    | `?` | Search backward |
+    | `!` | Filter through external command |
+  </Tab>
+  
+  <Tab title="Exit Command-line Mode">
+    ```vim
+    <CR>          " Execute command
+    <Esc>         " Cancel command
+    CTRL-C        " Cancel command
+    CTRL-U        " Delete entire line (then <BS> to exit)
+    ```
+  </Tab>
+</Tabs>
+
+```vim
+" Examples
+:set number           " Ex command
+/pattern              " Search forward
+?pattern              " Search backward
+:!ls                  " Run external command
+```
+
+### Terminal Mode
+
+In Terminal mode, all input (except `CTRL-\`) is sent to the terminal process.
+
+```vim
+" Enter Terminal mode
+:terminal
+:term
+
+" Exit Terminal mode
+CTRL-\ CTRL-N        " Return to Normal mode
+```
+
+<Note>
+When 'showmode' is on, `-- TERMINAL --` appears at the bottom.
+</Note>
+
+## Additional Modes
+
+### Operator-pending Mode
+
+Brief mode after typing an operator, waiting for a motion.
+
+```vim
+d               " Delete operator - waiting for motion
+  w             " Motion: word -> deletes word (dw)
+  
+c               " Change operator
+  i{            " Motion: inner braces -> changes inside braces (ci{)
+```
+
+### Replace Mode
+
+Special case of Insert mode where each character you type replaces an existing character.
+
+```vim
+R               " Enter Replace mode
+gR              " Enter Virtual Replace mode
+<Insert>        " Toggle between Insert and Replace
+<Esc>           " Return to Normal mode
+```
+
+<Accordion title="Virtual Replace Mode">
+  Virtual Replace mode is similar to Replace mode, but replaces screen real estate instead of file characters.
+  
+  This is useful with `<Tab>` characters:
+  - In Replace mode: replacing a `<Tab>` affects 1 character
+  - In Virtual Replace mode: replacing a `<Tab>` affects multiple columns
+  
+  When 'showmode' is on, `-- VREPLACE --` is shown.
+</Accordion>
+
+### Insert Normal Mode
+
+Execute one Normal mode command, then return to Insert mode.
+
+```vim
+" In Insert mode:
+CTRL-O          " Execute one Normal command
+  w             " Example: move forward a word
+" Automatically returns to Insert mode
+```
+
+<Tip>
+Useful for quick navigation without leaving Insert mode!
+</Tip>
+
+## Mode Transitions
+
+Here's a comprehensive map of mode transitions:
+
+```
+FROM mode    →  Normal  Visual  Insert  Replace  Cmd-line  Terminal
+────────────────────────────────────────────────────────────────────
+Normal           —       v/V/^V  i/a/o   R/gR     :/?,!/   :term
+Visual          Esc      —       c/s     —        :        —
+Insert          Esc      —       —       <Ins>    —        —
+Replace         Esc      —       <Ins>   —        —        —
+Command-line    Esc/CR   —       —       —        —        —
+Terminal        CTRL-\N  —       —       —        —        —
+```
+
+## Mode-Specific Tips
+
+### Normal Mode
+
+<Accordion title="Essential Normal Mode Commands">
+  **Navigation:**
+  ```vim
+  h, j, k, l        " Left, down, up, right
+  w, b              " Word forward/backward
+  0, $              " Start/end of line
+  gg, G             " First/last line
+  ```
+  
+  **Editing:**
+  ```vim
+  x                 " Delete character
+  dd                " Delete line
+  yy                " Yank (copy) line
+  p                 " Paste
+  u                 " Undo
+  CTRL-R            " Redo
+  .                 " Repeat last change
+  ```
+</Accordion>
+
+### Insert Mode
+
+<Accordion title="Special Insert Mode Commands">
+  ```vim
+  CTRL-H            " Delete character before cursor (backspace)
+  CTRL-W            " Delete word before cursor
+  CTRL-U            " Delete to start of line
+  CTRL-T            " Indent line
+  CTRL-D            " Unindent line
+  CTRL-R "          " Insert from unnamed register
+  CTRL-O            " Execute one Normal command
+  CTRL-N            " Keyword completion (next)
+  CTRL-P            " Keyword completion (previous)
+  ```
+</Accordion>
+
+### Visual Mode
+
+<Accordion title="Visual Mode Operations">
+  After selecting text:
+  ```vim
+  d                 " Delete selection
+  y                 " Yank selection
+  c                 " Change selection
+  >                 " Indent selection
+  <                 " Unindent selection
+  u                 " Make lowercase
+  U                 " Make uppercase
+  ~                 " Toggle case
+  ```
+</Accordion>
+
+### Command-line Mode
+
+<Accordion title="Command-line Editing">
+  ```vim
+  CTRL-B            " Beginning of line
+  CTRL-E            " End of line
+  CTRL-W            " Delete word backward
+  CTRL-U            " Delete to start of line
+  CTRL-R "          " Insert register contents
+  <Tab>             " Command/filename completion
+  CTRL-D            " List completions
+  <Up>/<Down>       " Command history
+  ```
+</Accordion>
+
+## Mode Detection
+
+<Tabs>
+  <Tab title="Vimscript">
+    ```vim
+    " Check current mode
+    :echo mode()
+    
+    " Mode values:
+    " 'n'  - Normal
+    " 'i'  - Insert
+    " 'v'  - Visual
+    " 'V'  - Visual Line
+    " '^V' - Visual Block
+    " 'c'  - Command-line
+    " 't'  - Terminal
+    ```
+  </Tab>
+  
+  <Tab title="Lua">
+    ```lua
+    -- Check current mode
+    local mode = vim.api.nvim_get_mode().mode
+    
+    -- Mode values are the same as Vimscript
+    print(mode)
+    ```
+  </Tab>
+</Tabs>
+
+## Common Mode Mistakes
+
+<Note>
+**Lost in modes?** Press `<Esc>` twice. If you see a flash or hear a bell, you're in Normal mode.
+</Note>
+
+<Accordion title="Troubleshooting Mode Issues">
+  **Problem:** Typing commands inserts text instead
+  - **Solution:** You're in Insert mode. Press `<Esc>`.
+  
+  **Problem:** Movement keys insert letters
+  - **Solution:** You're in Insert mode. Press `<Esc>`.
+  
+  **Problem:** Nothing happens when typing
+  - **Solution:** May be in Operator-pending mode. Press `<Esc>`.
+  
+  **Problem:** Can't exit a mode
+  - **Solution:** Use universal escape: `CTRL-\ CTRL-N`
+</Accordion>

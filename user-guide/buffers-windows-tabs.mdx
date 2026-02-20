@@ -1,0 +1,589 @@
+---
+title: Buffers, Windows, and Tabs
+description: Master Neovim's buffer, window, and tab management system
+---
+
+## Understanding the Hierarchy
+
+<Steps>
+  <Step title="Buffer">
+    A **buffer** is the in-memory text of a file.
+    - Contains the file content being edited
+    - Exists independently of windows
+    - Can be hidden while you edit other files
+  </Step>
+  
+  <Step title="Window">
+    A **window** is a viewport onto a buffer.
+    - Displays buffer content
+    - Multiple windows can show the same buffer
+    - Can split horizontally or vertically
+  </Step>
+  
+  <Step title="Tab Page">
+    A **tab page** is a collection of windows.
+    - Contains one or more windows
+    - Allows organizing different layouts
+    - Like browser tabs for your editing sessions
+  </Step>
+</Steps>
+
+```
+Tab Page 1          Tab Page 2
+┌─────────────┐  ┌─────────────┐
+│ Window 1    │  │ Window 3    │
+│ (Buffer A)  │  │ (Buffer C)  │
+├─────────────┤  └─────────────┘
+│ Window 2    │
+│ (Buffer B)  │
+└─────────────┘
+```
+
+## Buffer Management
+
+### Buffer States
+
+A buffer can be in one of three states:
+
+| State | In Window? | Loaded? | Indicator |
+|-------|------------|---------|------------|
+| **Active** | Yes | Yes | `a` |
+| **Hidden** | No | Yes | `h` |
+| **Inactive** | No | No | ` ` |
+
+### Listing Buffers
+
+<Tabs>
+  <Tab title="Basic List">
+    ```vim
+    :buffers
+    :ls
+    :files
+    ```
+    
+    Example output:
+    ```
+    1 %a   "main.lua"            line 42
+    2 #h   "config.lua"          line 1
+    3      "utils.lua"           line 15
+    ```
+  </Tab>
+  
+  <Tab title="Indicators">
+    | Symbol | Meaning |
+    |--------|----------|
+    | `%` | Current buffer |
+    | `#` | Alternate buffer |
+    | `a` | Active (loaded and visible) |
+    | `h` | Hidden (loaded but not visible) |
+    | `u` | Unlisted buffer |
+    | `+` | Modified |
+    | `-` | Not modifiable |
+    | `=` | Readonly |
+    | `x` | Read errors |
+  </Tab>
+  
+  <Tab title="Filtered Lists">
+    ```vim
+    :ls a           " Active buffers only
+    :ls h           " Hidden buffers only
+    :ls +           " Modified buffers only
+    :ls a+          " Active AND modified
+    :ls u           " Unlisted buffers
+    ```
+  </Tab>
+</Tabs>
+
+### Switching Buffers
+
+<Accordion title="By Number or Name">
+  ```vim
+  :buffer 3       " Switch to buffer 3
+  :b 3            " Short form
+  :b main.lua     " Switch by name (partial match works)
+  :b mai<Tab>     " Use tab completion
+  ```
+</Accordion>
+
+<Accordion title="Navigation">
+  ```vim
+  :bnext          " Next buffer
+  :bn             " Short form
+  :bprevious      " Previous buffer
+  :bp             " Short form
+  :bfirst         " First buffer
+  :blast          " Last buffer
+  :bmodified      " Next modified buffer
+  :bm             " Short form
+  ```
+</Accordion>
+
+<Accordion title="Quick Switch">
+  ```vim
+  CTRL-^          " Toggle between current and alternate buffer
+  :b#             " Same as CTRL-^
+  3 CTRL-^        " Switch to buffer 3
+  ```
+</Accordion>
+
+<Tip>
+The alternate buffer (`#`) is the previously edited buffer. Use `CTRL-^` to quickly switch between two files!
+</Tip>
+
+### Managing Buffers
+
+<Tabs>
+  <Tab title="Add/Delete">
+    ```vim
+    :badd file.txt      " Add file to buffer list
+    :bdelete 3          " Delete buffer 3
+    :bd 3               " Short form
+    :bd main.lua        " Delete by name
+    :bd!                " Force delete (discard changes)
+    :1,3bd              " Delete buffers 1-3
+    :%bd                " Delete all buffers
+    ```
+  </Tab>
+  
+  <Tab title="Unload/Wipe">
+    ```vim
+    :bunload 3          " Unload buffer (keep in list)
+    :bun 3              " Short form
+    
+    :bwipeout 3         " Completely remove buffer
+    :bw 3               " Short form (deletes everything)
+    ```
+    
+    <Note>
+    `bwipeout` removes all marks, options, and mappings. Use with caution!
+    </Note>
+  </Tab>
+  
+  <Tab title="Buffer Operations">
+    ```vim
+    :bufdo set nu       " Execute command in all buffers
+    :bufdo %s/foo/bar/g | update  " Search and replace in all
+    :wall               " Write all changed buffers
+    :qall               " Quit all
+    ```
+  </Tab>
+</Tabs>
+
+### Hidden Buffers
+
+```vim
+" Enable hidden buffers
+:set hidden
+
+" Now you can switch buffers without saving
+:e file1.txt
+" Make changes...
+:e file2.txt        " file1.txt becomes hidden
+```
+
+<Accordion title="Hidden Buffer Settings">
+  Control per-buffer behavior with `'bufhidden'`:
+  
+  ```vim
+  :setlocal bufhidden=hide      " Hide this buffer
+  :setlocal bufhidden=unload    " Unload when hidden
+  :setlocal bufhidden=delete    " Delete when hidden
+  :setlocal bufhidden=wipe      " Wipe when hidden
+  ```
+</Accordion>
+
+## Window Management
+
+### Creating Windows
+
+<Steps>
+  <Step title="Horizontal Split">
+    ```vim
+    :split              " Split current window horizontally
+    :sp                 " Short form
+    :split file.txt     " Split and edit file.txt
+    :10split            " Split with 10 lines height
+    CTRL-W s            " Normal mode split
+    ```
+  </Step>
+  
+  <Step title="Vertical Split">
+    ```vim
+    :vsplit             " Split vertically
+    :vs                 " Short form
+    :vsplit file.txt    " Split and edit file.txt
+    :30vsplit           " Split with 30 columns width
+    CTRL-W v            " Normal mode split
+    ```
+  </Step>
+  
+  <Step title="New Window">
+    ```vim
+    :new                " New window with empty buffer
+    :vnew               " Vertical new window
+    CTRL-W n            " Normal mode new window
+    ```
+  </Step>
+</Steps>
+
+<Tip>
+Use `:split` for horizontal (one above the other) and `:vsplit` for vertical (side by side).
+</Tip>
+
+### Navigating Windows
+
+<Tabs>
+  <Tab title="Direction">
+    ```vim
+    CTRL-W h            " Move to window on the left
+    CTRL-W j            " Move to window below
+    CTRL-W k            " Move to window above
+    CTRL-W l            " Move to window on the right
+    
+    CTRL-W <Left>       " Alternative: arrow keys
+    CTRL-W <Down>
+    CTRL-W <Up>
+    CTRL-W <Right>
+    ```
+  </Tab>
+  
+  <Tab title="Position">
+    ```vim
+    CTRL-W w            " Next window (wrap around)
+    CTRL-W W            " Previous window
+    CTRL-W t            " Top-left window
+    CTRL-W b            " Bottom-right window
+    CTRL-W p            " Previous (last accessed) window
+    3 CTRL-W w          " Go to window number 3
+    ```
+  </Tab>
+</Tabs>
+
+### Closing Windows
+
+```vim
+:quit               " Quit current window
+:q                  " Short form
+CTRL-W q            " Normal mode quit
+CTRL-W c            " Close current window
+:close              " Close current window
+:only               " Close all other windows
+CTRL-W o            " Normal mode only
+```
+
+<Note>
+Closing the last window for a buffer doesn't delete the buffer — it becomes hidden (if `'hidden'` is set) or inactive.
+</Note>
+
+### Moving Windows
+
+<Tabs>
+  <Tab title="Rotate">
+    ```vim
+    CTRL-W r            " Rotate windows downward/rightward
+    CTRL-W R            " Rotate windows upward/leftward
+    ```
+  </Tab>
+  
+  <Tab title="Exchange">
+    ```vim
+    CTRL-W x            " Exchange with next window
+    2 CTRL-W x          " Exchange with window 2
+    ```
+  </Tab>
+  
+  <Tab title="Move to Edge">
+    ```vim
+    CTRL-W H            " Move window to far left
+    CTRL-W J            " Move window to bottom
+    CTRL-W K            " Move window to top
+    CTRL-W L            " Move window to far right
+    CTRL-W T            " Move window to new tab
+    ```
+  </Tab>
+</Tabs>
+
+### Resizing Windows
+
+<Accordion title="Height">
+  ```vim
+  CTRL-W +            " Increase height
+  CTRL-W -            " Decrease height
+  CTRL-W _            " Maximize height
+  :resize 20          " Set height to 20 lines
+  :res +5             " Increase by 5 lines
+  :res -5             " Decrease by 5 lines
+  ```
+</Accordion>
+
+<Accordion title="Width">
+  ```vim
+  CTRL-W >            " Increase width
+  CTRL-W <            " Decrease width
+  CTRL-W |            " Maximize width
+  :vertical resize 80 " Set width to 80 columns
+  :vertical res +10   " Increase by 10 columns
+  ```
+</Accordion>
+
+<Accordion title="Equal Size">
+  ```vim
+  CTRL-W =            " Make all windows equal size
+  :wincmd =           " Ex command form
+  ```
+</Accordion>
+
+<Tip>
+Set `'winheight'` and `'winwidth'` to automatically resize the current window.
+</Tip>
+
+### Window Options
+
+```vim
+" Set minimum window sizes
+:set winminheight=0     " Minimum height (0 = just status line)
+:set winminwidth=0      " Minimum width
+
+" Automatic window sizing
+:set winheight=999      " Always maximize current window height
+:set equalalways        " Auto-resize windows equally
+:set splitbelow         " Open new splits below
+:set splitright         " Open new splits to the right
+```
+
+## Tab Pages
+
+### Creating Tabs
+
+<Steps>
+  <Step title="New Tab">
+    ```vim
+    :tabnew             " New tab with empty buffer
+    :tabnew file.txt    " New tab with file.txt
+    :tabe file.txt      " Short form
+    :tabedit file.txt   " Full form
+    ```
+  </Step>
+  
+  <Step title="Split to Tab">
+    ```vim
+    CTRL-W T            " Move current window to new tab
+    :tab split          " Open current buffer in new tab
+    ```
+  </Step>
+</Steps>
+
+### Navigating Tabs
+
+<Tabs>
+  <Tab title="Sequential">
+    ```vim
+    :tabnext            " Next tab
+    :tabn               " Short form
+    gt                  " Normal mode next tab
+    
+    :tabprevious        " Previous tab
+    :tabp               " Short form
+    gT                  " Normal mode previous tab
+    
+    3gt                 " Go to tab 3
+    ```
+  </Tab>
+  
+  <Tab title="Direct">
+    ```vim
+    :tabfirst           " First tab
+    :tabl               " Last tab
+    :tab 3              " Go to tab 3
+    ```
+  </Tab>
+</Tabs>
+
+### Managing Tabs
+
+```vim
+:tabclose           " Close current tab
+:tabc               " Short form
+:tabonly            " Close all other tabs
+:tabo               " Short form
+
+:tabmove 0          " Move tab to position 0 (first)
+:tabmove            " Move tab to end
+:tabmove +1         " Move tab one position right
+:tabmove -1         " Move tab one position left
+
+:tabs               " List all tabs
+:tabdo %s/foo/bar/g " Execute command in all tabs
+```
+
+## Practical Workflows
+
+### Split Editing
+
+```vim
+" Edit related files side by side
+:vsplit config.lua
+CTRL-W l
+:split utils.lua
+```
+
+### Quick Reference Window
+
+```vim
+" Open reference in bottom split
+:botright 10split reference.txt
+:setlocal nomodifiable
+```
+
+### Multiple File Editing
+
+<Steps>
+  <Step title="Open Files">
+    ```vim
+    :args *.lua         " Add all .lua files to arg list
+    :all                " Open window for each file
+    ```
+  </Step>
+  
+  <Step title="Navigate">
+    ```vim
+    :next               " Next file
+    :previous           " Previous file
+    CTRL-W w            " Next window
+    ```
+  </Step>
+  
+  <Step title="Bulk Operations">
+    ```vim
+    :argdo %s/old/new/g | update    " Replace in all files
+    :windo set number               " Set option in all windows
+    ```
+  </Step>
+</Steps>
+
+### Window Layout Presets
+
+<Accordion title="Side-by-side Comparison">
+  ```vim
+  :edit file1.txt
+  :vsplit file2.txt
+  :windo set scrollbind   " Synchronize scrolling
+  ```
+</Accordion>
+
+<Accordion title="Main + Reference">
+  ```vim
+  :edit main.lua
+  :rightbelow vsplit reference.lua
+  :resize 80
+  ```
+</Accordion>
+
+<Accordion title="Grid Layout">
+  ```vim
+  :edit file1.txt
+  :vsplit file2.txt
+  :split file3.txt
+  CTRL-W h
+  :split file4.txt
+  CTRL-W =
+  ```
+</Accordion>
+
+## Advanced Features
+
+### Argument List
+
+The argument list is separate from the buffer list:
+
+```vim
+:args *.lua         " Set argument list
+:args               " Display argument list
+:argadd file.txt    " Add to argument list
+:argdelete *.bak    " Remove from argument list
+
+:argument 2         " Edit argument 2
+:next               " Next argument
+:previous           " Previous argument
+```
+
+### Buffer-Window Relationship
+
+<Note>
+- One buffer can appear in multiple windows
+- Changes in one window are reflected in all windows showing that buffer
+- Each window has its own cursor position
+- Window-local options can differ between windows
+</Note>
+
+```vim
+" Open same buffer in two windows
+:split
+CTRL-W w
+:buffer #           " Both windows now show same buffer
+```
+
+### Window-Local Options
+
+```vim
+" Set options per-window
+:setlocal number        " Only this window
+:setlocal scrolloff=5   " Only this window
+:setlocal colorcolumn=80
+```
+
+## Configuration Examples
+
+<Tabs>
+  <Tab title="Vimscript">
+    ```vim
+    " Window splitting behavior
+    set splitbelow      " Horizontal splits below
+    set splitright      " Vertical splits to the right
+    
+    " Enable hidden buffers
+    set hidden
+    
+    " Window sizes
+    set winwidth=80
+    set winheight=10
+    set winminwidth=5
+    set winminheight=0
+    
+    " Status line for all windows
+    set laststatus=2
+    
+    " Key mappings
+    nnoremap <C-h> <C-w>h
+    nnoremap <C-j> <C-w>j
+    nnoremap <C-k> <C-w>k
+    nnoremap <C-l> <C-w>l
+    ```
+  </Tab>
+  
+  <Tab title="Lua">
+    ```lua
+    -- Window splitting behavior
+    vim.opt.splitbelow = true
+    vim.opt.splitright = true
+    
+    -- Enable hidden buffers
+    vim.opt.hidden = true
+    
+    -- Window sizes
+    vim.opt.winwidth = 80
+    vim.opt.winheight = 10
+    vim.opt.winminwidth = 5
+    vim.opt.winminheight = 0
+    
+    -- Status line
+    vim.opt.laststatus = 2
+    
+    -- Key mappings for window navigation
+    vim.keymap.set('n', '<C-h>', '<C-w>h')
+    vim.keymap.set('n', '<C-j>', '<C-w>j')
+    vim.keymap.set('n', '<C-k>', '<C-w>k')
+    vim.keymap.set('n', '<C-l>', '<C-w>l')
+    ```
+  </Tab>
+</Tabs>

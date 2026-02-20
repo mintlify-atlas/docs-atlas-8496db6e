@@ -1,0 +1,453 @@
+---
+title: Installation
+description: Install Neovim on your platform
+---
+
+# Installation
+
+You can install Neovim from download, package managers, or build from source in just a few seconds.
+
+<Note>
+  **Before upgrading to a new version**, always check for [Breaking Changes](https://neovim.io/doc/user/news.html#news-breaking).
+</Note>
+
+## Quick Install
+
+Pre-built packages for Windows, macOS, and Linux are available on the [Releases](https://github.com/neovim/neovim/releases/) page.
+
+### Latest Stable Release
+
+- [macOS x86_64](https://github.com/neovim/neovim/releases/latest/download/nvim-macos-x86_64.tar.gz)
+- [macOS arm64](https://github.com/neovim/neovim/releases/latest/download/nvim-macos-arm64.tar.gz)
+- [Linux x86_64](https://github.com/neovim/neovim/releases/latest/download/nvim-linux-x86_64.tar.gz)
+- [Linux arm64](https://github.com/neovim/neovim/releases/latest/download/nvim-linux-arm64.tar.gz)
+- [Windows](https://github.com/neovim/neovim/releases/latest/download/nvim-win64.msi)
+
+### Development Prerelease
+
+[Nightly builds](https://github.com/neovim/neovim/releases/nightly) are also available.
+
+<Tip>
+  To start Neovim, run `nvim` (not `neovim`).
+</Tip>
+
+## Platform-Specific Installation
+
+<Tabs>
+  <Tab title="Windows">
+    ### Windows
+
+    <Note>
+      Windows 8+ is required. Windows 7 or older is not supported.
+    </Note>
+
+    #### Winget
+
+    ```bash
+    winget install Neovim.Neovim
+    ```
+
+    #### Chocolatey
+
+    ```bash
+    # Latest Release
+    choco install neovim -y
+
+    # Development (pre-release)
+    choco install neovim --pre
+    ```
+
+    #### Scoop
+
+    ```bash
+    scoop bucket add main
+    scoop install neovim
+    ```
+
+    Several Neovim GUIs are available from scoop extras: [scoop.sh/#/apps?q=neovim](https://scoop.sh/#/apps?q=neovim)
+
+    #### Pre-built Archives
+
+    <Steps>
+      <Step title="Install Visual C++ Runtime">
+        If you are missing `VCRUNTIME170.dll`, install the [Visual Studio C++ redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) (choose x86_64 or x86 depending on your system).
+      </Step>
+      <Step title="Download Package">
+        Choose a package (**nvim-winXX.zip**) from the [releases page](https://github.com/neovim/neovim/releases).
+      </Step>
+      <Step title="Extract">
+        Unzip the package to any location. Administrator privileges are not required.
+      </Step>
+      <Step title="Run">
+        Run `nvim.exe` from a terminal.
+      </Step>
+    </Steps>
+
+    **Optional Steps:**
+
+    - Add the `bin` folder (e.g. `C:\Program Files\nvim\bin`) to your PATH to run `nvim` from anywhere
+    - If `:set spell` does not work, create the `%LOCALAPPDATA%/nvim-data/site/spell` folder
+    - For Python plugins, install the `pynvim` module:
+      ```bash
+      uv tool install --upgrade pynvim
+      ```
+      Then run `:checkhealth` and read `:help provider-python` for more details.
+
+  </Tab>
+
+  <Tab title="macOS">
+    ### macOS / OS X
+
+    #### Homebrew (Recommended)
+
+    ```bash
+    brew install neovim
+    ```
+
+    #### MacPorts
+
+    ```bash
+    sudo port selfupdate
+    sudo port install neovim
+    ```
+
+    #### Pre-built Archives
+
+    The [Releases](https://github.com/neovim/neovim/releases) page provides pre-built binaries for macOS 10.15+.
+
+    **For x86_64:**
+    ```bash
+    curl -LO https://github.com/neovim/neovim/releases/download/nightly/nvim-macos-x86_64.tar.gz
+    tar xzf nvim-macos-x86_64.tar.gz
+    ./nvim-macos-x86_64/bin/nvim
+    ```
+
+    **For arm64:**
+    ```bash
+    curl -LO https://github.com/neovim/neovim/releases/download/nightly/nvim-macos-arm64.tar.gz
+    tar xzf nvim-macos-arm64.tar.gz
+    ./nvim-macos-arm64/bin/nvim
+    ```
+
+  </Tab>
+
+  <Tab title="Linux">
+    ### Linux
+
+    #### Pre-built Archives
+
+    ```bash
+    curl -LO https://github.com/neovim/neovim/releases/latest/download/nvim-linux-x86_64.tar.gz
+    sudo rm -rf /opt/nvim-linux-x86_64
+    sudo tar -C /opt -xzf nvim-linux-x86_64.tar.gz
+    ```
+
+    Then add this to your shell config (`~/.bashrc`, `~/.zshrc`, ...):
+    ```bash
+    export PATH="$PATH:/opt/nvim-linux-x86_64/bin"
+    ```
+
+    #### AppImage (Universal Linux Package)
+
+    The [Releases](https://github.com/neovim/neovim/releases) page provides an [AppImage](https://appimage.org) that runs on most Linux systems. No installation is needed:
+
+    ```bash
+    curl -LO https://github.com/neovim/neovim/releases/latest/download/nvim-linux-x86_64.appimage
+    chmod u+x nvim-linux-x86_64.appimage
+    ./nvim-linux-x86_64.appimage
+    ```
+
+    To expose nvim globally:
+    ```bash
+    mkdir -p /opt/nvim
+    mv nvim-linux-x86_64.appimage /opt/nvim/nvim
+    ```
+
+    Add to your shell config:
+    ```bash
+    export PATH="$PATH:/opt/nvim/"
+    ```
+
+    <Note>
+      If the AppImage command fails, try extracting and running directly:
+      ```bash
+      ./nvim-linux-x86_64.appimage --appimage-extract
+      ./squashfs-root/AppRun --version
+
+      # Optional: exposing nvim globally
+      sudo mv squashfs-root /
+      sudo ln -s /squashfs-root/AppRun /usr/bin/nvim
+      ```
+    </Note>
+
+    #### Distribution-Specific Packages
+
+    <Accordion title="Arch Linux">
+      ```bash
+      sudo pacman -S neovim
+      ```
+      
+      Python support:
+      ```bash
+      sudo pacman -S python-pynvim
+      ```
+    </Accordion>
+
+    <Accordion title="Ubuntu / Debian">
+      ```bash
+      sudo apt install neovim
+      ```
+      
+      Python support:
+      ```bash
+      sudo apt install python3-neovim
+      ```
+      
+      **PPA for latest versions:**
+      ```bash
+      sudo add-apt-repository ppa:neovim-ppa/stable
+      sudo apt-get update
+      sudo apt-get install neovim
+      ```
+    </Accordion>
+
+    <Accordion title="Fedora / RHEL / CentOS">
+      ```bash
+      sudo dnf install -y neovim python3-neovim
+      ```
+      
+      For nightly builds:
+      ```bash
+      dnf copr enable agriffis/neovim-nightly
+      dnf install -y neovim python3-neovim
+      ```
+    </Accordion>
+
+    <Accordion title="openSUSE">
+      ```bash
+      sudo zypper in neovim
+      ```
+      
+      Python modules:
+      ```bash
+      sudo zypper in python-neovim python3-neovim
+      ```
+    </Accordion>
+
+    <Accordion title="Gentoo Linux">
+      ```bash
+      emerge -a app-editors/neovim
+      ```
+    </Accordion>
+
+    <Accordion title="Flatpak">
+      ```bash
+      flatpak install flathub io.neovim.nvim
+      flatpak run io.neovim.nvim
+      ```
+      
+      <Note>
+        Flatpak'd Neovim looks for `init.vim` in `~/.var/app/io.neovim.nvim/config/nvim` instead of `~/.config/nvim`.
+      </Note>
+    </Accordion>
+
+    <Accordion title="Snap">
+      **Stable:**
+      ```bash
+      sudo snap install nvim --classic
+      ```
+      
+      **Nightly:**
+      ```bash
+      sudo snap install --edge nvim --classic
+      ```
+    </Accordion>
+
+    <Accordion title="Nix / NixOS">
+      ```bash
+      nix-env -iA nixpkgs.neovim
+      ```
+      
+      Or with flakes:
+      ```bash
+      nix profile install nixpkgs#neovim
+      ```
+    </Accordion>
+
+    <Accordion title="Alpine Linux">
+      ```bash
+      sudo apk add neovim
+      ```
+    </Accordion>
+
+    <Accordion title="Void Linux">
+      ```bash
+      sudo xbps-install -S neovim
+      ```
+    </Accordion>
+
+  </Tab>
+
+  <Tab title="BSD">
+    ### BSD
+
+    #### FreeBSD
+
+    Using `pkg`:
+    ```bash
+    pkg install neovim
+    ```
+
+    From ports:
+    ```bash
+    cd /usr/ports/editors/neovim/ && make install clean
+    ```
+
+    Python modules:
+    ```bash
+    pkg install py36-pynvim
+    ```
+
+    #### OpenBSD
+
+    Using `pkg_add`:
+    ```bash
+    pkg_add neovim
+    ```
+
+    From ports:
+    ```bash
+    cd /usr/ports/editors/neovim/ && make install
+    ```
+
+  </Tab>
+
+  <Tab title="Android">
+    ### Android
+
+    [Termux](https://github.com/termux/termux-app) offers a Neovim package:
+
+    ```bash
+    pkg install neovim
+    ```
+
+  </Tab>
+</Tabs>
+
+## Building from Source
+
+If a package is not provided for your platform, you can build Neovim from source. See the full [BUILD.md](https://github.com/neovim/neovim/blob/master/BUILD.md) for details.
+
+### Quick Build
+
+If you have the prerequisites, building is straightforward:
+
+```bash
+make CMAKE_BUILD_TYPE=Release
+sudo make install
+```
+
+This installs Neovim to `/usr/local` on Unix-like systems, or `C:\Program Files` on Windows.
+
+### Custom Install Location
+
+To install to a custom location (e.g., `$HOME/neovim`):
+
+```bash
+rm -r build/  # clear the CMake cache
+make CMAKE_EXTRA_FLAGS="-DCMAKE_INSTALL_PREFIX=$HOME/neovim"
+make install
+export PATH="$HOME/neovim/bin:$PATH"
+```
+
+### Build Prerequisites
+
+<Tabs>
+  <Tab title="Ubuntu / Debian">
+    ```bash
+    sudo apt-get install ninja-build gettext cmake curl build-essential git
+    ```
+  </Tab>
+  <Tab title="RHEL / Fedora">
+    ```bash
+    sudo dnf -y install ninja-build cmake gcc make gettext curl glibc-gconv-extra git
+    ```
+  </Tab>
+  <Tab title="Arch Linux">
+    ```bash
+    sudo pacman -S base-devel cmake ninja curl git
+    ```
+  </Tab>
+  <Tab title="macOS (Homebrew)">
+    ```bash
+    # Install Xcode Command Line Tools first
+    xcode-select --install
+    
+    # Install dependencies
+    brew install ninja cmake gettext curl git
+    ```
+  </Tab>
+  <Tab title="FreeBSD">
+    ```bash
+    sudo pkg install cmake gmake sha wget gettext curl git
+    ```
+  </Tab>
+  <Tab title="OpenBSD">
+    ```bash
+    doas pkg_add gmake cmake curl gettext-tools git ninja
+    ```
+  </Tab>
+</Tabs>
+
+### Build Types
+
+The build type determines compiler optimizations and debug information:
+
+- **Release**: Full optimizations, no debug info (best performance)
+- **Debug**: Full debug info, few optimizations (default, for development)
+- **RelWithDebInfo**: Optimizations + debug info (recommended for general use)
+
+```bash
+make CMAKE_BUILD_TYPE=RelWithDebInfo
+```
+
+<Note>
+  Do not add a `-j` flag if `ninja` is installed! The build will be parallel automatically.
+</Note>
+
+### Verify Installation
+
+After building, verify the executable:
+
+```bash
+./build/bin/nvim --version | grep ^Build
+```
+
+### Uninstall
+
+There is a CMake target to uninstall after `make install`:
+
+```bash
+sudo cmake --build build/ --target uninstall
+```
+
+Alternatively, delete the install artifacts:
+
+```bash
+sudo rm /usr/local/bin/nvim
+sudo rm -r /usr/local/share/nvim/
+```
+
+## Next Steps
+
+After installing Neovim:
+
+1. Run `nvim` to start the editor
+2. Run `:Tutor` to learn the basics (30-minute tutorial)
+3. Run `:checkhealth` to verify your installation
+4. See the [Quick Start guide](/quickstart) to configure Neovim
+5. Discover [plugins](https://github.com/neovim/neovim/wiki/Related-projects#plugins)
+
+<Tip>
+  For configuration help, check the [FAQ](https://neovim.io/doc/user/faq.html#faq-general).
+</Tip>

@@ -1,0 +1,288 @@
+---
+title: Event Loop Architecture
+description: Understanding Neovim's libuv-based event loop and asynchronous event handling
+---
+
+## Overview
+
+Neovim uses an event-driven architecture based on **libuv**, a cross-platform asynchronous I/O library. This design enables non-blocking operations and allows Neovim to handle multiple concurrent tasks efficiently.
+
+The event loop is the heart of Neovim's architecture, processing:
+- User input (keyboard/mouse)
+- RPC requests from external clients
+- Job control callbacks
+- Timer events
+- File system operations
+
+## Core Event Loop Structure
+
+The main event loop is defined in `src/nvim/event/loop.h:10-38`:
+
+```c
+struct loop {
+  uv_loop_t uv;                  // libuv event loop
+  MultiQueue *events;            // Regular event queue
+  MultiQueue *thread_events;     // Thread-safe event queue
+  MultiQueue *fast_events;       // Immediate priority events
+  
+  // Process/job control
+  kvec_t(Proc *) children;
+  uv_signal_t children_watcher;
+  uv_timer_t children_kill_timer;
+  
+  uv_timer_t poll_timer;         // Generic timer
+  uv_async_t async;              // Thread communication
+  uv_mutex_t mutex;
+  int recursive;
+  bool closing;
+};
+```
+
+<Note>
+The `Loop` structure abstracts multiple event queues into a unified interface, allowing different priority levels and threading models.
+</Note>
+
+## Event Queue Hierarchy
+
+<Steps>
+
+### Fast Events (`fast_events`)
+
+Processed immediately after `uv_run()` exits, before returning from `loop_poll_events()`.
+
+**Use cases:**
+- High-priority async operations
+- Thread-safe scheduling via `loop_schedule_fast()`
+- Events that don't require full editor state
+
+**Important:** Fast events in `main_loop` are NOT processed in an editor mode (`VimState.execute`), so UI updates and side effects may be skipped.
+
+### Regular Events (`events`)
+
+Processed by the application (e.g., `state_enter()..VimState.execute()` for `main_loop`).
+
+**Use cases:**
+- Editor events (autocmds)
+- Deferred operations
+- State changes requiring full context
+
+### Thread Events (`thread_events`)
+
+Thread-safe queue for cross-thread communication. Events are moved to `fast_events` or `events` queues.
+
+</Steps>
+
+## Event Loop Lifecycle
+
+### Initialization
+
+From `src/nvim/event/loop.c:15-32`:
+
+```c
+void loop_init(Loop *loop, void *data)
+{
+  uv_loop_init(&loop->uv);
+  loop->recursive = 0;
+  loop->closing = false;
+  loop->uv.data = loop;
+  
+  // Initialize event queues
+  loop->events = multiqueue_new(loop_on_put, loop);
+  loop->fast_events = multiqueue_new_child(loop->events);
+  loop->thread_events = multiqueue_new(NULL, NULL);
+  
+  // Initialize handles
+  uv_mutex_init(&loop->mutex);
+  uv_async_init(&loop->uv, &loop->async, async_cb);
+  // ... timer and signal initialization
+}
+```
+
+### Processing Events
+
+The core polling function from `src/nvim/event/loop.c:78-83`:
+
+```c
+bool loop_poll_events(Loop *loop, int64_t ms)
+{
+  bool timeout_expired = loop_uv_run(loop, ms);
+  multiqueue_process_events(loop->fast_events);
+  return timeout_expired;
+}
+```
+
+**Parameters:**
+- `ms == 0`: Non-blocking poll (UV_RUN_NOWAIT)
+- `ms > 0`: Timeout after specified milliseconds
+- `ms < 0`: Wait forever (UV_RUN_ONCE)
+
+<Warning>
+The event loop CANNOT be re-entered. The `recursive` counter prevents nested `uv_run()` calls, which would cause an abort.
+</Warning>
+
+## Scheduling Events
+
+### From Same Thread
+
+```c
+#define multiqueue_put(q, h, ...) \
+  do { \
+    multiqueue_put_event(q, event_create(h, __VA_ARGS__)); \
+  } while (0)
+```
+
+**Example:**
+```c
+multiqueue_put(main_loop.events, my_handler, arg1, arg2);
+```
+
+### From Another Thread
+
+Fast scheduling (immediate processing):
+
+```c
+void loop_schedule_fast(Loop *loop, Event event)
+{
+  uv_mutex_lock(&loop->mutex);
+  multiqueue_put_event(loop->thread_events, event);
+  uv_async_send(&loop->async);  // Wake up the loop
+  uv_mutex_unlock(&loop->mutex);
+}
+```
+
+Deferred scheduling (regular event queue):
+
+```c
+void loop_schedule_deferred(Loop *loop, Event event)
+{
+  Event *eventp = xmalloc(sizeof(*eventp));
+  *eventp = event;
+  loop_schedule_fast(loop, 
+    event_create(loop_deferred_event, loop, eventp));
+}
+```
+
+## MultiQueue Architecture
+
+MultiQueue provides hierarchical event processing with parent-child relationships:
+
+```c
+MultiQueue *parent = multiqueue_new(callback, data);
+MultiQueue *child = multiqueue_new_child(parent);
+```
+
+**Benefits:**
+- Automatic event routing from child to parent
+- Per-process event isolation (e.g., `do_os_system()` creates throw-away child queues)
+- Simplified cleanup when processes exit
+
+**Example from `src/nvim/event/loop.c:231-235`:**
+```c
+Process *proc = &uvproc.process;
+MultiQueue *events = multiqueue_new_child(main_loop.events);
+proc->events = events;  // Auto-routes to main_loop
+```
+
+## Event Loop in Action
+
+### Main Program Flow
+
+From `dev_arch.txt:241-264`, Neovim's lifecycle:
+
+<Steps>
+
+### Display welcome screen
+Waiting for input in the event loop.
+
+### User types `:` 
+Event loop receives key → enters command-line mode.
+
+### User types command
+Each keystroke processed through `vgetc()` → updates cmdline.
+
+### Command executes
+Command execution may trigger:
+- File I/O (async)
+- Job spawning (async)
+- RPC calls (async)
+- UI updates
+
+### Return to normal mode
+Event loop continues polling for next event.
+
+</Steps>
+
+## Performance Considerations
+
+### Avoiding Recursion
+
+The `loop_on_put()` callback prevents event starvation:
+
+```c
+void loop_on_put(MultiQueue *queue, void *data)
+{
+  Loop *loop = data;
+  // Stop libuv polling when event is enqueued
+  // Ensures events are processed before next poll
+  uv_stop(&loop->uv);
+}
+```
+
+Without this, if libuv runs pending callbacks (e.g., timers) before polling, pushed events would only process after the next user input.
+
+### Fast vs Regular Events
+
+**Choose fast events when:**
+- Event must execute before blocking for input
+- No UI updates required
+- No editor state dependencies
+
+**Choose regular events when:**
+- UI redraw needed
+- Editor state must be consistent
+- Side effects expected (autocmds, etc.)
+
+## Integration with Vim States
+
+The event loop integrates with Vim's state machine:
+
+```c
+def state_enter(state_callback, data):
+  do
+    event = read_next_event()  # From event loop
+  while state_callback(data, event)
+```
+
+**Key functions:**
+- `state_enter()` - Main state loop (`src/nvim/state.c`)
+- `vgetc()` - Get character from event loop
+- `os_breakcheck()` - Process pending events during long operations
+
+<Note>
+Code marked as `api-fast` cannot call `os_breakcheck()`, which may yield execution and cause unexpected recursion.
+</Note>
+
+## Debugging the Event Loop
+
+### Common Issues
+
+**Event not processing:**
+- Check queue priority (fast vs regular)
+- Verify `multiqueue_process_events()` is called
+- Ensure `vim.wait(0)` instead of raw `vim.uv.run()` from Lua
+
+**Race conditions:**
+- Use `loop_schedule_deferred()` for thread-safe deferred execution
+- Lock with `loop->mutex` for thread-safe access
+
+**UI not updating:**
+- Fast events may skip UI updates
+- Use regular events or `aucmd_defer()` for editor events
+
+## See Also
+
+- [Job Control System](/development/job-control) - Process management
+- [Async Programming](/development/async-programming) - Async patterns in Neovim
+- [UI Protocol](/development/ui-protocol) - UI event handling
+- `:help dev-arch` - Developer architecture guide
+- `:help event-loop` - Event loop internals

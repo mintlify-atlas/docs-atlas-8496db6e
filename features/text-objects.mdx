@@ -1,0 +1,326 @@
+---
+title: Text Objects and Motions
+description: Master Neovim's powerful text objects and motion commands for efficient text manipulation
+---
+
+Text objects and motions are fundamental to Neovim's editing efficiency. They allow you to operate on structured portions of text with minimal keystrokes.
+
+## Understanding Operators and Motions
+
+Operators work with motions to define the scope of an action:
+
+| Operator | Action | Example |
+|----------|--------|----------|
+| `c` | Change (delete and enter insert mode) | `ciw` - change inner word |
+| `d` | Delete | `d$` - delete to end of line |
+| `y` | Yank (copy) | `yap` - yank a paragraph |
+| `gU` | Make uppercase | `gUiw` - uppercase inner word |
+| `gu` | Make lowercase | `guaw` - lowercase a word |
+| `>` | Indent right | `>ip` - indent paragraph |
+| `<` | Indent left | `<ap` - outdent paragraph |
+
+<Note>
+Doubling an operator makes it work on the entire line: `dd`, `yy`, `cc`
+</Note>
+
+## Word Motions
+
+### Basic Word Movement
+
+```vim
+w       " Move forward to start of next word
+e       " Move to end of current/next word
+b       " Move backward to start of word
+ge      " Move backward to end of word
+```
+
+<Tip>
+**WORD** (uppercase) commands treat any non-whitespace as a word:
+- `W`, `E`, `B`, `gE` - Move by WORD instead of word
+- Example: `my-variable` is 3 words but 1 WORD
+</Tip>
+
+### Word vs WORD
+
+- **word**: Sequence of letters, digits, underscores OR sequence of other non-blank characters
+- **WORD**: Any sequence of non-blank characters
+
+```vim
+" Example text: "Hello-world 123"
+w    " Stops at: H e l l o - w o r l d   1 2 3
+W    " Stops at: H e l l o - w o r l d
+```
+
+## Character Motions
+
+### Horizontal Navigation
+
+```vim
+h       " ← Left one character
+l       " → Right one character
+0       " Jump to first column
+^       " Jump to first non-blank character
+$       " Jump to end of line
+g_      " Jump to last non-blank character
+```
+
+### Find Characters
+
+```vim
+f{char}     " Find next {char} (inclusive)
+F{char}     " Find previous {char} (exclusive)
+t{char}     " Till before next {char} (inclusive)
+T{char}     " Till after previous {char} (exclusive)
+;           " Repeat last f/F/t/T
+,           " Repeat last f/F/t/T in opposite direction
+```
+
+<Tabs>
+  <Tab title="Example 1">
+    ```vim
+    " Text: "The quick brown fox"
+    fx      " Jump to the 'x' in fox
+    ;       " Repeat - would find next 'x' if it existed
+    ```
+  </Tab>
+  <Tab title="Example 2">
+    ```vim
+    " Text: "function(arg1, arg2)"
+    f(      " Jump to opening parenthesis
+    ct)     " Change till closing parenthesis
+    ```
+  </Tab>
+</Tabs>
+
+## Text Objects
+
+Text objects select structured portions of text. They come in two flavors:
+
+- `a` (a/around) - Includes surrounding whitespace/delimiters
+- `i` (inner) - Excludes surrounding whitespace/delimiters
+
+### Word Objects
+
+```vim
+viw     " Visual select inner word
+vaw     " Visual select a word (includes trailing space)
+ciw     " Change inner word
+daw     " Delete a word
+```
+
+### Sentence and Paragraph Objects
+
+```vim
+vis     " Select inner sentence
+vas     " Select a sentence
+vip     " Select inner paragraph
+vap     " Select a paragraph
+das     " Delete a sentence
+cip     " Change inner paragraph
+```
+
+<Note>
+A **sentence** ends with `.`, `!`, or `?` followed by space/tab or end of line.
+A **paragraph** begins after each empty line.
+</Note>
+
+## Block Objects
+
+### Parentheses, Brackets, and Braces
+
+```vim
+vi(     " Select inside parentheses
+va(     " Select including parentheses
+vi[     " Select inside square brackets
+va[     " Select including square brackets
+vi{     " Select inside curly braces
+va{     " Select including curly braces
+```
+
+Alternate notations:
+```vim
+vib     " Same as vi(
+vaB     " Same as va{
+```
+
+<Tabs>
+  <Tab title="Example: Parentheses">
+    ```javascript
+    function greet(name, age) {
+      // Cursor on 'name'
+      ci(     // Change all parameters
+    }
+    ```
+  </Tab>
+  <Tab title="Example: Braces">
+    ```javascript
+    const obj = { x: 1, y: 2 };
+    // Cursor anywhere inside braces
+    di{     // Delete contents, keep braces
+    da{     // Delete entire block
+    ```
+  </Tab>
+</Tabs>
+
+### Quote Objects
+
+```vim
+vi"     " Select inside double quotes
+va"     " Select including double quotes
+vi'     " Select inside single quotes
+vi`     " Select inside backticks
+```
+
+<Tip>
+When inside quotes, `ci"` changes content but keeps quotes, while `ca"` removes everything including quotes.
+</Tip>
+
+### Tag Objects (HTML/XML)
+
+```vim
+vit     " Select inside tag
+vat     " Select including tags
+cit     " Change inside tag
+dat     " Delete tag block
+```
+
+```html
+<div class="container">
+  <p>Hello world</p>
+  <!-- Cursor on 'Hello' -->
+  cit     <!-- Changes "Hello world" -->
+  cat     <!-- Deletes entire <p> tag -->
+</div>
+```
+
+## Common Text Object Patterns
+
+<Steps>
+  <Step title="Delete a function argument">
+    ```vim
+    function(arg1, arg2, arg3)
+    " Cursor on arg2"
+    daw     " Delete 'arg2, '
+    ```
+  </Step>
+  
+  <Step title="Change inside parentheses">
+    ```python
+    print("Hello, World!")
+    " Cursor anywhere inside parentheses"
+    ci(     " Change to print(|)
+    ```
+  </Step>
+  
+  <Step title="Replace a word under cursor">
+    ```vim
+    let variable = value
+    " Cursor on 'variable'"
+    ciw     " Change 'variable'
+    ```
+  </Step>
+  
+  <Step title="Select entire function body">
+    ```javascript
+    function test() {
+      // code here
+    }
+    " Cursor inside function"
+    vi{     " Select function body
+    ```
+  </Step>
+</Steps>
+
+## Jump Motions
+
+### Section and Block Jumps
+
+```vim
+]]      " Jump to next section/function
+[[      " Jump to previous section/function
+][      " Jump to next end of section
+[]      " Jump to previous end of section
+```
+
+### Sentence and Paragraph Jumps
+
+```vim
+)       " Jump to next sentence
+(       " Jump to previous sentence
+}       " Jump to next paragraph
+{       " Jump to previous paragraph
+```
+
+### Bracket Matching
+
+```vim
+%       " Jump to matching bracket/parenthesis/brace
+[(      " Jump to previous unmatched '('
+])      " Jump to next unmatched ')'
+[{      " Jump to previous unmatched '{'
+]}      " Jump to next unmatched '}'
+```
+
+<Note>
+`%` also works with C preprocessor conditionals: `#if`, `#ifdef`, `#else`, `#elif`, `#endif`
+</Note>
+
+## Forcing Motion Type
+
+You can override the default motion type:
+
+```vim
+dvj     " Delete characterwise down (not linewise)
+dV}     " Delete linewise to next paragraph
+d<C-V>} " Delete blockwise to next paragraph
+```
+
+| Key | Effect |
+|-----|--------|
+| `v` | Force charwise |
+| `V` | Force linewise |
+| `<C-V>` | Force blockwise |
+
+## Practical Examples
+
+### Deleting Operations (Smallest to Largest)
+
+```vim
+dl      " Delete single character (alias: x)
+diw     " Delete inner word
+daw     " Delete a word
+diW     " Delete inner WORD
+daW     " Delete a WORD
+dd      " Delete line
+dis     " Delete inner sentence
+das     " Delete a sentence
+dib     " Delete inner () block
+dab     " Delete a () block
+dip     " Delete inner paragraph
+dap     " Delete a paragraph
+diB     " Delete inner {} block
+daB     " Delete a {} block
+```
+
+### Advanced Combinations
+
+```vim
+" Change from cursor to end of line
+C       " Equivalent to c$
+
+" Change entire line
+S       " Equivalent to cc
+
+" Delete and insert
+s       " Equivalent to cl (substitute character)
+
+" Yank to mark 'a'
+y'a     " Yank from cursor to mark a
+
+" Delete from cursor to previous paragraph
+d{      " Delete backward to paragraph start
+```
+
+<Tip>
+Practice combining operators with text objects: Try `ci"`, `da)`, `vi{`, `cap`, and `dis` on various code samples.
+</Tip>

@@ -1,0 +1,151 @@
+---
+title: Treesitter Overview
+description: Introduction to Neovim's Treesitter integration for advanced syntax parsing and highlighting
+---
+
+## What is Treesitter?
+
+Neovim integrates the [tree-sitter](https://tree-sitter.github.io/tree-sitter/) library for incremental parsing of buffers. Treesitter provides a powerful way to understand code structure by building a concrete syntax tree that updates incrementally as you edit.
+
+<Note>
+Treesitter support is experimental and subject to frequent changes. This documentation may not fully reflect the latest changes.
+</Note>
+
+## Key Features
+
+### Incremental Parsing
+
+Treesitter parsers work incrementally, meaning they only re-parse the parts of your code that have changed. This makes them extremely fast, even for large files.
+
+### Language-Agnostic Architecture
+
+The same API works across all languages. Each language has its own parser, but they all expose the same interface for querying syntax trees.
+
+### Multiple Language Support
+
+Treesitter can handle files containing multiple languages through language injections. For example:
+- HTML files with JavaScript in `<script>` tags
+- Markdown with fenced code blocks
+- Lua with Vimscript in `vim.cmd()` calls
+
+## Core Concepts
+
+### Parsers
+
+Parsers are the foundation of Treesitter. They are compiled libraries that Neovim loads from the `parser` runtime directory.
+
+**Bundled parsers** included with Neovim:
+- C
+- Lua
+- Markdown
+- Vimscript
+- Vimdoc
+- Query files
+
+Parser files are searched as `parser/{lang}.*` in any `runtimepath` directory. If multiple parsers for the same language are found, the first one is used (typically: user config > plugins > bundled).
+
+<Warning>
+Parser names are assumed to be lowercase if the file system is case-sensitive.
+</Warning>
+
+### Syntax Trees
+
+When a buffer is parsed, Treesitter creates a syntax tree (TSTree) representing the code's structure. Each element in the tree is a node (TSNode) that represents a specific construct like a function, variable, or comment.
+
+### Queries
+
+Queries are written in a Lisp-like language and allow you to extract information from syntax trees. They're used for:
+- **Syntax highlighting** - Match nodes to highlight groups
+- **Text objects** - Define semantic regions for navigation
+- **Code folding** - Identify foldable regions
+- **Indentation** - Determine proper indentation levels
+
+Query files live in `queries/{lang}/{purpose}.scm` files in your `runtimepath`.
+
+## Common Use Cases
+
+<Steps>
+
+<Step title="Syntax Highlighting">
+Treesitter provides more accurate syntax highlighting than regex-based approaches:
+
+```lua
+vim.treesitter.start(bufnr, 'lua')
+```
+</Step>
+
+<Step title="Code Navigation">
+Navigate your code based on semantic structure:
+
+```lua
+local node = vim.treesitter.get_node()
+if node then
+  local parent = node:parent()
+  print(parent:type())
+end
+```
+</Step>
+
+<Step title="Code Inspection">
+Inspect the syntax tree interactively:
+
+```vim
+:InspectTree
+```
+</Step>
+
+</Steps>
+
+## Language Trees
+
+A LanguageTree contains the root parser for a buffer and any injected language parsers. Access it via:
+
+```lua
+local parser = vim.treesitter.get_parser(bufnr, lang)
+```
+
+Where `bufnr=0` means current buffer and `lang` defaults to the buffer's filetype.
+
+To parse and get the syntax tree:
+
+```lua
+local trees = parser:parse()
+local root = trees[1]:root()
+```
+
+## Architecture
+
+```
+Buffer
+  └─> LanguageTree (main language)
+        ├─> Parser (compiles source to tree)
+        ├─> TSTree (syntax tree)
+        │     └─> TSNode (individual elements)
+        └─> Children (injected languages)
+              └─> LanguageTree (recursive)
+```
+
+## ABI Compatibility
+
+Neovim bundles a specific version of the tree-sitter library with ABI compatibility guarantees:
+
+```lua
+print(vim.treesitter.language_version)           -- Latest supported ABI
+print(vim.treesitter.minimum_language_version)   -- Minimum supported ABI
+```
+
+Parsers must be compiled for a compatible ABI version to work with your Neovim installation.
+
+## Next Steps
+
+<CardGroup cols={2}>
+
+<Card title="Installation" icon="download" href="./installation">
+Learn how to install and manage Treesitter parsers
+</Card>
+
+<Card title="Quick Start" icon="rocket" href="./quickstart">
+Get started with basic Treesitter configuration
+</Card>
+
+</CardGroup>

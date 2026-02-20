@@ -1,0 +1,265 @@
+---
+title: LSP Configuration
+description: Configure LSP servers in Neovim using vim.lsp.config and vim.lsp.enable
+---
+
+LSP configuration in Neovim allows you to define, merge, and activate language server configurations statically and dynamically.
+
+## Configuration Basics
+
+Neovim provides two main functions for LSP configuration:
+
+- `vim.lsp.config()` - Define or modify LSP configurations
+- `vim.lsp.enable()` - Auto-activate configurations based on filetypes and root markers
+
+### Defining a New Config
+
+You can create a new LSP configuration either as code or as a file.
+
+<CodeGroup>
+```lua Define as Code
+vim.lsp.config('lua_ls', {
+  cmd = { 'lua-language-server' },
+  filetypes = { 'lua' },
+  root_markers = { { '.luarc.json', '.luarc.jsonc' }, '.git' },
+  settings = {
+    Lua = {
+      runtime = {
+        version = 'LuaJIT',
+      },
+      diagnostics = {
+        globals = { 'vim' },
+      },
+    },
+  },
+})
+```
+
+```lua Define as File
+-- Create ~/.config/nvim/lsp/lua_ls.lua
+return {
+  cmd = { 'lua-language-server' },
+  filetypes = { 'lua' },
+  root_markers = { { '.luarc.json', '.luarc.jsonc' }, '.git' },
+  settings = {
+    Lua = {
+      runtime = { version = 'LuaJIT' },
+    },
+  },
+}
+```
+</CodeGroup>
+
+## Config Parameters
+
+The `vim.lsp.Config` table extends `vim.lsp.ClientConfig` with additional fields:
+
+<ParamField path="cmd" type="string[]|function">
+  Command to start the server, or function that creates an RPC client
+</ParamField>
+
+<ParamField path="filetypes" type="string[]">
+  Filetypes to automatically attach to, or `nil` for ALL filetypes
+</ParamField>
+
+<ParamField path="root_markers" type="(string|string[])[]">
+  Filenames used to decide the workspace root. Order determines priority.
+  
+  ```lua
+  -- Find stylua.toml, then .git
+  root_markers = { 'stylua.toml', '.git' }
+  
+  -- Find EITHER stylua.toml OR .luarc.json (equal priority), then .git
+  root_markers = { { 'stylua.toml', '.luarc.json' }, '.git' }
+  ```
+</ParamField>
+
+<ParamField path="root_dir" type="string|function">
+  Custom function to determine workspace root. Overrides `root_markers`.
+  
+  ```lua
+  root_dir = function(bufnr, on_dir)
+    -- Only activate for non-.txt files
+    if not vim.fn.bufname(bufnr):match('%.txt$') then
+      on_dir(vim.fn.getcwd())
+    end
+  end
+  ```
+</ParamField>
+
+<ParamField path="settings" type="table">
+  Language server-specific settings sent via `workspace/configuration`
+</ParamField>
+
+<ParamField path="capabilities" type="lsp.ClientCapabilities">
+  Override default client capabilities
+</ParamField>
+
+<ParamField path="handlers" type="table<string, function>">
+  Map of LSP method names to handler functions
+</ParamField>
+
+## Config Merging
+
+Configurations are merged in order of increasing priority:
+
+1. Configuration defined for the `'*'` name (applies to all servers)
+2. Merged `lsp/<config>.lua` files in `runtimepath`
+3. Merged `after/lsp/<config>.lua` files
+4. Configurations defined elsewhere
+
+<Tabs>
+  <Tab title="Example">
+    ```lua
+    -- init.lua: Apply to ALL servers
+    vim.lsp.config('*', {
+      capabilities = {
+        textDocument = {
+          semanticTokens = {
+            multilineTokenSupport = true,
+          },
+        },
+      },
+      root_markers = { '.git' },
+    })
+    
+    -- rtp/lsp/clangd.lua
+    return {
+      cmd = { 'clangd' },
+      root_markers = { '.clangd', 'compile_commands.json' },
+      filetypes = { 'c', 'cpp' },
+    }
+    
+    -- init.lua: Override clangd filetypes
+    vim.lsp.config('clangd', {
+      filetypes = { 'c' },
+    })
+    ```
+  </Tab>
+  <Tab title="Merged Result">
+    ```lua
+    {
+      cmd = { 'clangd' },
+      root_markers = { '.clangd', 'compile_commands.json' }, -- overrides '*'
+      filetypes = { 'c' }, -- overrides rtp/lsp/clangd.lua
+      capabilities = {
+        textDocument = {
+          semanticTokens = {
+            multilineTokenSupport = true, -- from '*'
+          },
+        },
+      },
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Enabling Configurations
+
+Use `vim.lsp.enable()` to activate configurations:
+
+```lua
+-- Enable a single server
+vim.lsp.enable('lua_ls')
+
+-- Enable multiple servers
+vim.lsp.enable({'lua_ls', 'pyright', 'clangd'})
+
+-- Disable a server
+vim.lsp.enable('lua_ls', false)
+```
+
+<Info>
+Enabling a config starts LSP clients automatically when opening files matching the `filetypes` and containing the `root_markers`.
+</Info>
+
+## Redefining Configurations
+
+You can completely redefine a configuration (ignoring the merge chain) using table indexing:
+
+```lua
+-- Completely replace the clangd configuration
+vim.lsp.config.clangd = {
+  cmd = {
+    'clangd',
+    '--clang-tidy',
+    '--background-index',
+    '--offset-encoding=utf-8',
+  },
+  root_markers = { '.clangd', 'compile_commands.json' },
+  filetypes = { 'c', 'cpp' },
+}
+```
+
+## Getting Resolved Config
+
+Retrieve the merged configuration for inspection:
+
+```lua
+local cfg = vim.lsp.config.lua_ls
+print(vim.inspect(cfg))
+```
+
+## Common Patterns
+
+### Global Root Markers
+
+Add `.git` as a root marker for all servers:
+
+```lua
+vim.lsp.config('*', {
+  root_markers = { '.git' },
+})
+```
+
+### Global Capabilities
+
+Add capabilities to all servers:
+
+```lua
+vim.lsp.config('*', {
+  capabilities = {
+    textDocument = {
+      completion = {
+        completionItem = {
+          snippetSupport = true,
+        },
+      },
+    },
+  },
+})
+```
+
+### Override Plugin Configs
+
+Place your configs in `after/lsp/` to override plugin-provided configurations:
+
+```lua
+-- ~/.config/nvim/after/lsp/rust_analyzer.lua
+return {
+  settings = {
+    ['rust-analyzer'] = {
+      cargo = {
+        allFeatures = true,
+      },
+    },
+  },
+}
+```
+
+## See Also
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/lsp/quickstart">
+    Get started with LSP in Neovim
+  </Card>
+  <Card title="Client" icon="server" href="/lsp/client">
+    LSP client concepts and lifecycle
+  </Card>
+  <Card title="Custom Servers" icon="code" href="/lsp/custom-servers">
+    Create custom LSP server configurations
+  </Card>
+  <Card title="Capabilities" icon="list-check" href="/lsp/capabilities">
+    Client capabilities and feature support
+  </Card>
+</CardGroup>

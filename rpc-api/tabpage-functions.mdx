@@ -1,0 +1,363 @@
+---
+title: 'Tabpage API Functions'
+description: 'Tabpage operations with nvim_tabpage_* functions'
+---
+
+# Tabpage API Functions
+
+Tabpage functions operate on Neovim tabpages. They are prefixed with `nvim_tabpage_*`.
+
+## Tabpage Information
+
+### nvim_tabpage_is_valid()
+
+Checks if a tabpage is valid.
+
+<ParamField path="tabpage" type="integer" required>
+  Tabpage handle, or 0 for current tabpage
+</ParamField>
+
+<ResponseField name="return" type="boolean">
+  true if the tabpage is valid
+</ResponseField>
+
+<CodeGroup>
+```lua Lua
+local is_valid = vim.api.nvim_tabpage_is_valid(tabpage_id)
+if is_valid then
+  print('Tabpage is valid')
+end
+```
+
+```python Python
+is_valid = nvim.tabpage_is_valid(tabpage_id)
+if is_valid:
+    print('Tabpage is valid')
+```
+</CodeGroup>
+
+### nvim_tabpage_get_number()
+
+Gets the tabpage number.
+
+<ParamField path="tabpage" type="integer" required>
+  Tabpage handle, or 0 for current tabpage
+</ParamField>
+
+<ResponseField name="return" type="integer">
+  Tabpage number
+</ResponseField>
+
+<CodeGroup>
+```lua Lua
+local tab_number = vim.api.nvim_tabpage_get_number(0)
+print('Current tabpage number: ' .. tab_number)
+```
+
+```python Python
+tab_number = nvim.tabpage_get_number(0)
+print(f'Current tabpage number: {tab_number}')
+```
+</CodeGroup>
+
+## Windows in Tabpage
+
+### nvim_tabpage_list_wins()
+
+Gets the windows in a tabpage.
+
+<ParamField path="tabpage" type="integer" required>
+  Tabpage handle, or 0 for current tabpage
+</ParamField>
+
+<ResponseField name="return" type="integer[]">
+  List of window handles in the tabpage
+</ResponseField>
+
+<CodeGroup>
+```lua Lua
+local windows = vim.api.nvim_tabpage_list_wins(0)
+for _, win in ipairs(windows) do
+  print('Window: ' .. win)
+end
+```
+
+```python Python
+windows = nvim.tabpage_list_wins(0)
+for win in windows:
+    print(f'Window: {win}')
+```
+
+```vim VimScript
+let windows = nvim_tabpage_list_wins(0)
+for win in windows
+  echo 'Window: ' . win
+endfor
+```
+</CodeGroup>
+
+### nvim_tabpage_get_win()
+
+Gets the current window in a tabpage.
+
+<ParamField path="tabpage" type="integer" required>
+  Tabpage handle, or 0 for current tabpage
+</ParamField>
+
+<ResponseField name="return" type="integer">
+  Window handle
+</ResponseField>
+
+<CodeGroup>
+```lua Lua
+local win = vim.api.nvim_tabpage_get_win(0)
+print('Current window in tabpage: ' .. win)
+```
+
+```python Python
+win = nvim.tabpage_get_win(0)
+print(f'Current window in tabpage: {win}')
+```
+</CodeGroup>
+
+### nvim_tabpage_set_win()
+
+Sets the current window in a tabpage.
+
+<ParamField path="tabpage" type="integer" required>
+  Tabpage handle, or 0 for current tabpage
+</ParamField>
+
+<ParamField path="win" type="integer" required>
+  Window handle (must already belong to the tabpage)
+</ParamField>
+
+<CodeGroup>
+```lua Lua
+-- Set a specific window as current in the tabpage
+vim.api.nvim_tabpage_set_win(tabpage_id, win_id)
+```
+
+```python Python
+# Set a specific window as current in the tabpage
+nvim.tabpage_set_win(tabpage_id, win_id)
+```
+</CodeGroup>
+
+## Tabpage Variables
+
+### nvim_tabpage_get_var()
+
+Gets a tab-scoped (t:) variable.
+
+<ParamField path="tabpage" type="integer" required>
+  Tabpage handle, or 0 for current tabpage
+</ParamField>
+
+<ParamField path="name" type="string" required>
+  Variable name
+</ParamField>
+
+<ResponseField name="return" type="any">
+  Variable value
+</ResponseField>
+
+<CodeGroup>
+```lua Lua
+-- Get a tabpage variable
+local value = vim.api.nvim_tabpage_get_var(0, 'my_var')
+print('Variable value: ' .. vim.inspect(value))
+```
+
+```python Python
+# Get a tabpage variable
+value = nvim.tabpage_get_var(0, 'my_var')
+print(f'Variable value: {value}')
+```
+
+```vim VimScript
+" Get a tabpage variable
+let value = nvim_tabpage_get_var(0, 'my_var')
+echo 'Variable value: ' . value
+```
+</CodeGroup>
+
+### nvim_tabpage_set_var()
+
+Sets a tab-scoped (t:) variable.
+
+<ParamField path="tabpage" type="integer" required>
+  Tabpage handle, or 0 for current tabpage
+</ParamField>
+
+<ParamField path="name" type="string" required>
+  Variable name
+</ParamField>
+
+<ParamField path="value" type="any" required>
+  Variable value
+</ParamField>
+
+<CodeGroup>
+```lua Lua
+-- Set a tabpage variable
+vim.api.nvim_tabpage_set_var(0, 'my_var', 'my_value')
+
+-- Set a complex variable
+vim.api.nvim_tabpage_set_var(0, 'config', {
+  enabled = true,
+  count = 42
+})
+```
+
+```python Python
+# Set a tabpage variable
+nvim.tabpage_set_var(0, 'my_var', 'my_value')
+
+# Set a complex variable
+nvim.tabpage_set_var(0, 'config', {
+  'enabled': True,
+  'count': 42
+})
+```
+
+```vim VimScript
+" Set a tabpage variable
+call nvim_tabpage_set_var(0, 'my_var', 'my_value')
+
+" Set a dictionary variable
+call nvim_tabpage_set_var(0, 'config', {'enabled': v:true, 'count': 42})
+```
+</CodeGroup>
+
+### nvim_tabpage_del_var()
+
+Removes a tab-scoped (t:) variable.
+
+<ParamField path="tabpage" type="integer" required>
+  Tabpage handle, or 0 for current tabpage
+</ParamField>
+
+<ParamField path="name" type="string" required>
+  Variable name
+</ParamField>
+
+<CodeGroup>
+```lua Lua
+-- Delete a tabpage variable
+vim.api.nvim_tabpage_del_var(0, 'my_var')
+```
+
+```python Python
+# Delete a tabpage variable
+nvim.tabpage_del_var(0, 'my_var')
+```
+
+```vim VimScript
+" Delete a tabpage variable
+call nvim_tabpage_del_var(0, 'my_var')
+```
+</CodeGroup>
+
+## Usage Examples
+
+### Iterating Through Tabpages
+
+<CodeGroup>
+```lua Lua
+-- List all tabpages and their windows
+local tabpages = vim.api.nvim_list_tabpages()
+for _, tabpage in ipairs(tabpages) do
+  local tab_num = vim.api.nvim_tabpage_get_number(tabpage)
+  local windows = vim.api.nvim_tabpage_list_wins(tabpage)
+  print('Tabpage ' .. tab_num .. ' has ' .. #windows .. ' windows')
+end
+```
+
+```python Python
+# List all tabpages and their windows
+tabpages = nvim.list_tabpages()
+for tabpage in tabpages:
+    tab_num = nvim.tabpage_get_number(tabpage)
+    windows = nvim.tabpage_list_wins(tabpage)
+    print(f'Tabpage {tab_num} has {len(windows)} windows')
+```
+</CodeGroup>
+
+### Working with Tabpage-Specific State
+
+<CodeGroup>
+```lua Lua
+-- Store state specific to each tabpage
+local function setup_tabpage_state()
+  vim.api.nvim_tabpage_set_var(0, 'project_root', '/path/to/project')
+  vim.api.nvim_tabpage_set_var(0, 'last_search', '')
+end
+
+-- Retrieve tabpage-specific state
+local function get_project_root()
+  local ok, root = pcall(vim.api.nvim_tabpage_get_var, 0, 'project_root')
+  return ok and root or nil
+end
+```
+
+```python Python
+# Store state specific to each tabpage
+def setup_tabpage_state():
+    nvim.tabpage_set_var(0, 'project_root', '/path/to/project')
+    nvim.tabpage_set_var(0, 'last_search', '')
+
+# Retrieve tabpage-specific state
+def get_project_root():
+    try:
+        return nvim.tabpage_get_var(0, 'project_root')
+    except:
+        return None
+```
+</CodeGroup>
+
+### Managing Windows in Tabpages
+
+<CodeGroup>
+```lua Lua
+-- Find a window containing a specific buffer in current tabpage
+local function find_window_for_buffer(bufnr)
+  local windows = vim.api.nvim_tabpage_list_wins(0)
+  for _, win in ipairs(windows) do
+    local buf = vim.api.nvim_win_get_buf(win)
+    if buf == bufnr then
+      return win
+    end
+  end
+  return nil
+end
+
+-- Switch to window containing buffer
+local win = find_window_for_buffer(target_bufnr)
+if win then
+  vim.api.nvim_tabpage_set_win(0, win)
+end
+```
+
+```python Python
+# Find a window containing a specific buffer in current tabpage
+def find_window_for_buffer(bufnr):
+    windows = nvim.tabpage_list_wins(0)
+    for win in windows:
+        buf = nvim.win_get_buf(win)
+        if buf == bufnr:
+            return win
+    return None
+
+# Switch to window containing buffer
+win = find_window_for_buffer(target_bufnr)
+if win:
+    nvim.tabpage_set_win(0, win)
+```
+</CodeGroup>
+
+## See Also
+
+- [Core API Functions](/rpc-api/vim-functions) - Global operations
+- [Buffer Functions](/rpc-api/buffer-functions) - Buffer-specific operations
+- [Window Functions](/rpc-api/window-functions) - Window-specific operations

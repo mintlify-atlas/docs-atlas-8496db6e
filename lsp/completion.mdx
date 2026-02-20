@@ -1,0 +1,297 @@
+---
+title: LSP Completion
+description: Insert-mode completion powered by Language Server Protocol
+---
+
+Neovim's LSP completion module provides intelligent code completion driven by language servers. The completion system integrates with Nvim's built-in completion mechanism and supports both manual and automatic triggering.
+
+## Overview
+
+The `vim.lsp.completion` module enables insert-mode completion through LSP servers. It supports:
+
+- Manual completion via `<C-X><C-O>` (omnifunc)
+- Automatic completion with trigger characters
+- Snippet expansion
+- Additional text edits (e.g., auto-imports)
+- Custom item conversion and sorting
+
+## Basic Setup
+
+<Steps>
+
+### Enable completion for a client
+
+Enable LSP completion in your `LspAttach` callback:
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    
+    if client:supports_method('textDocument/completion') then
+      vim.lsp.completion.enable(true, client.id, args.buf)
+    end
+  end
+})
+```
+
+### Configure completeopt
+
+Set up your completion options:
+
+```lua
+vim.opt.completeopt = {'menuone', 'noselect', 'popup'}
+```
+
+### Use completion
+
+Trigger completion with `<C-X><C-O>` in insert mode, then:
+- Navigate with `<C-N>` (next) and `<C-P>` (previous)
+- Accept with `<C-Y>`
+- Cancel with `<C-E>`
+
+</Steps>
+
+## Auto-Completion
+
+<Note>
+Auto-completion triggers automatically based on the server's `triggerCharacters` (e.g., `.` in JavaScript, `::` in C++).
+</Note>
+
+Enable auto-completion:
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    
+    if client:supports_method('textDocument/completion') then
+      vim.lsp.completion.enable(true, client.id, args.buf, {
+        autotrigger = true,
+      })
+    end
+  end
+})
+```
+
+### Custom Trigger Characters
+
+Extend trigger characters to enable completion on every keypress:
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    
+    if client:supports_method('textDocument/completion') then
+      -- Add all printable ASCII characters as triggers
+      local chars = {}
+      for i = 32, 126 do
+        table.insert(chars, string.char(i))
+      end
+      client.server_capabilities.completionProvider.triggerCharacters = chars
+      
+      vim.lsp.completion.enable(true, client.id, args.buf, {
+        autotrigger = true,
+      })
+    end
+  end
+})
+```
+
+<Tip>
+Triggering on every keypress may impact performance with slower language servers.
+</Tip>
+
+## Manual Trigger with Keymap
+
+Bind a key to manually trigger completion:
+
+```lua
+vim.keymap.set('i', '<C-Space>', function()
+  vim.lsp.completion.get()
+end, { desc = 'Trigger LSP completion' })
+```
+
+## Advanced Configuration
+
+### Custom Item Conversion
+
+Transform completion items before display:
+
+```lua
+vim.lsp.completion.enable(true, client.id, bufnr, {
+  autotrigger = true,
+  convert = function(item)
+    -- Customize the display text
+    return {
+      abbr = item.label:gsub('%b()', ''), -- Remove parentheses
+      menu = item.detail or '',
+      info = item.documentation,
+    }
+  end
+})
+```
+
+### Custom Sorting
+
+Provide a custom comparator for completion items:
+
+```lua
+vim.lsp.completion.enable(true, client.id, bufnr, {
+  autotrigger = true,
+  cmp = function(a, b)
+    -- Prioritize items starting with underscore lower
+    local a_underscore = a.word:match('^_')
+    local b_underscore = b.word:match('^_')
+    
+    if a_underscore ~= b_underscore then
+      return b_underscore
+    end
+    
+    -- Fall back to default sort
+    local item_a = a.user_data.nvim.lsp.completion_item
+    local item_b = b.user_data.nvim.lsp.completion_item
+    return (item_a.sortText or item_a.label) < (item_b.sortText or item_b.label)
+  end
+})
+```
+
+## Snippet Support
+
+<Note>
+Neovim automatically expands snippets in completion items when you accept them with `<C-Y>`.
+</Note>
+
+Snippets use placeholders you can jump through:
+
+```lua
+-- After accepting a completion with snippets:
+-- Jump to next placeholder: <Tab>
+-- Jump to previous: <S-Tab>
+```
+
+Configure snippet navigation:
+
+```lua
+vim.keymap.set({'i', 's'}, '<Tab>', function()
+  if vim.snippet.active({direction = 1}) then
+    return '<Cmd>lua vim.snippet.jump(1)<CR>'
+  else
+    return '<Tab>'
+  end
+end, { expr = true })
+
+vim.keymap.set({'i', 's'}, '<S-Tab>', function()
+  if vim.snippet.active({direction = -1}) then
+    return '<Cmd>lua vim.snippet.jump(-1)<CR>'
+  else
+    return '<S-Tab>'
+  end
+end, { expr = true })
+```
+
+## Completion Item Kinds
+
+LSP defines different completion item kinds:
+
+<CodeGroup>
+
+```lua title="Highlight customization"
+-- Customize completion item kind highlighting
+vim.api.nvim_set_hl(0, 'CmpItemKindFunction', { fg = '#C586C0' })
+vim.api.nvim_set_hl(0, 'CmpItemKindVariable', { fg = '#9CDCFE' })
+vim.api.nvim_set_hl(0, 'CmpItemKindKeyword', { fg = '#D4D4D4' })
+```
+
+```text title="Item kinds"
+Text          = 1
+Method        = 2
+Function      = 3
+Constructor   = 4
+Field         = 5
+Variable      = 6
+Class         = 7
+Interface     = 8
+Module        = 9
+Property      = 10
+Unit          = 11
+Value         = 12
+Enum          = 13
+Keyword       = 14
+Snippet       = 15
+Color         = 16
+File          = 17
+Reference     = 18
+Folder        = 19
+EnumMember    = 20
+Constant      = 21
+Struct        = 22
+Event         = 23
+Operator      = 24
+TypeParameter = 25
+```
+
+</CodeGroup>
+
+## Troubleshooting
+
+### Completion not working
+
+Check if omnifunc is set correctly:
+
+```vim
+:verbose set omnifunc?
+```
+
+Should show: `omnifunc=v:lua.vim.lsp.omnifunc`
+
+### No completions appearing
+
+Verify the server supports completion:
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    print(vim.inspect(client.server_capabilities.completionProvider))
+  end
+})
+```
+
+## API Reference
+
+### vim.lsp.completion.enable()
+
+Enable or disable completions for a client.
+
+```lua
+vim.lsp.completion.enable(enable, client_id, bufnr, opts)
+```
+
+**Parameters:**
+- `enable` (boolean): `true` to enable, `false` to disable
+- `client_id` (integer): LSP client ID
+- `bufnr` (integer): Buffer handle (0 for current)
+- `opts` (table|nil): Optional configuration
+  - `autotrigger` (boolean): Enable automatic completion
+  - `convert` (function): Transform completion items
+  - `cmp` (function): Custom sorting function
+
+### vim.lsp.completion.get()
+
+Manually trigger completion.
+
+```lua
+vim.lsp.completion.get(opts)
+```
+
+**Parameters:**
+- `opts` (table|nil):
+  - `ctx` (table): Completion context (trigger kind, trigger character)
+
+## Related
+
+- [Diagnostics](/lsp/diagnostics) - Error and warning diagnostics
+- [Code Actions](/lsp/code-actions) - Quick fixes and refactorings
+- [Signature Help](https://neovim.io/doc/user/lsp.html#vim.lsp.buf.signature_help())

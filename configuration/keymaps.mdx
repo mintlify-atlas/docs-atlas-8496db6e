@@ -1,0 +1,439 @@
+---
+title: Key Mappings
+description: Creating custom key bindings in Neovim with vim.keymap.set
+---
+
+Key mappings allow you to bind custom actions to key combinations, making your workflow more efficient.
+
+## Basic Keymaps
+
+The modern way to create keymaps in Lua is with `vim.keymap.set()`:
+
+```lua
+-- Basic syntax: vim.keymap.set(mode, lhs, rhs, opts)
+vim.keymap.set('n', '<leader>w', ':write<CR>')
+vim.keymap.set('n', '<leader>q', ':quit<CR>')
+vim.keymap.set('n', '<C-s>', ':write<CR>')
+```
+
+### Parameters
+
+<Steps>
+  <Step title="Mode">
+    The mode(s) where the mapping applies:
+    - `'n'` - Normal mode
+    - `'i'` - Insert mode
+    - `'v'` - Visual and Select mode
+    - `'x'` - Visual mode only
+    - `'s'` - Select mode
+    - `'o'` - Operator-pending mode
+    - `'t'` - Terminal mode
+    - `'c'` - Command-line mode
+    - `''` - Normal, Visual, Select, Operator-pending
+
+    ```lua
+    -- Single mode
+    vim.keymap.set('n', 'j', 'gj')
+
+    -- Multiple modes
+    vim.keymap.set({'n', 'v'}, '<leader>y', '"+y')
+    ```
+  </Step>
+
+  <Step title="LHS (Left-hand side)">
+    The key sequence to map:
+    ```lua
+    vim.keymap.set('n', '<leader>w', ...)
+    vim.keymap.set('n', '<C-s>', ...)      -- Ctrl+s
+    vim.keymap.set('n', '<A-j>', ...)      -- Alt+j
+    vim.keymap.set('i', 'jk', ...)         -- Type 'jk' quickly
+    ```
+  </Step>
+
+  <Step title="RHS (Right-hand side)">
+    The action to perform (string or function):
+    ```lua
+    -- Command string
+    vim.keymap.set('n', '<leader>w', ':write<CR>')
+
+    -- Lua function
+    vim.keymap.set('n', '<leader>l', function()
+      print('Hello from keymap!')
+    end)
+    ```
+  </Step>
+
+  <Step title="Options (optional)">
+    Additional configuration:
+    ```lua
+    vim.keymap.set('n', '<leader>w', ':write<CR>', {
+      desc = 'Write file',      -- Description for which-key etc
+      silent = true,            -- Don't echo command
+      noremap = true,           -- Non-recursive (default)
+      buffer = 0,               -- Buffer-local mapping
+    })
+    ```
+  </Step>
+</Steps>
+
+## Leader Key
+
+<Warning>
+**Set Leader Key First**
+
+Define `mapleader` before any mappings that use `<leader>`, otherwise they'll use the default backslash:
+
+```lua
+-- Set space as leader key (do this first!)
+vim.g.mapleader = ' '
+vim.g.maplocalleader = ' '
+
+-- Now you can use <leader> in mappings
+vim.keymap.set('n', '<leader>w', ':write<CR>')
+```
+</Warning>
+
+## Examples from example_init.lua
+
+These are real examples from Neovim's official configuration:
+
+### Terminal Mode Escape
+
+```lua
+-- Use <Esc> to exit terminal mode
+vim.keymap.set('t', '<Esc>', '<C-\\><C-n>')
+```
+
+### Window Navigation
+
+```lua
+-- Navigate between windows in any mode
+vim.keymap.set({ 't', 'i' }, '<A-h>', '<C-\\><C-n><C-w>h')
+vim.keymap.set({ 't', 'i' }, '<A-j>', '<C-\\><C-n><C-w>j')
+vim.keymap.set({ 't', 'i' }, '<A-k>', '<C-\\><C-n><C-w>k')
+vim.keymap.set({ 't', 'i' }, '<A-l>', '<C-\\><C-n><C-w>l')
+vim.keymap.set({ 'n' }, '<A-h>', '<C-w>h')
+vim.keymap.set({ 'n' }, '<A-j>', '<C-w>j')
+vim.keymap.set({ 'n' }, '<A-k>', '<C-w>k')
+vim.keymap.set({ 'n' }, '<A-l>', '<C-w>l')
+```
+
+## Practical Keymap Examples
+
+### File Operations
+
+```lua
+-- Save and quit
+vim.keymap.set('n', '<leader>w', ':write<CR>', { desc = 'Save file' })
+vim.keymap.set('n', '<leader>q', ':quit<CR>', { desc = 'Quit' })
+vim.keymap.set('n', '<leader>Q', ':qall<CR>', { desc = 'Quit all' })
+
+-- Save with Ctrl+S (works in normal and insert mode)
+vim.keymap.set({'n', 'i', 'v'}, '<C-s>', '<Esc>:write<CR>')
+```
+
+### Better Movement
+
+```lua
+-- Move by visual lines (wrapped lines)
+vim.keymap.set('n', 'j', 'gj')
+vim.keymap.set('n', 'k', 'gk')
+
+-- Keep cursor centered when scrolling
+vim.keymap.set('n', '<C-d>', '<C-d>zz')
+vim.keymap.set('n', '<C-u>', '<C-u>zz')
+
+-- Keep search matches centered
+vim.keymap.set('n', 'n', 'nzzzv')
+vim.keymap.set('n', 'N', 'Nzzzv')
+```
+
+### Buffer Management
+
+```lua
+-- Navigate buffers
+vim.keymap.set('n', '<Tab>', ':bnext<CR>', { desc = 'Next buffer' })
+vim.keymap.set('n', '<S-Tab>', ':bprevious<CR>', { desc = 'Previous buffer' })
+vim.keymap.set('n', '<leader>bd', ':bdelete<CR>', { desc = 'Delete buffer' })
+```
+
+### Visual Mode Improvements
+
+```lua
+-- Stay in indent mode
+vim.keymap.set('v', '<', '<gv')
+vim.keymap.set('v', '>', '>gv')
+
+-- Move text up and down
+vim.keymap.set('v', 'J', ":m '>+1<CR>gv=gv")
+vim.keymap.set('v', 'K', ":m '<-2<CR>gv=gv")
+
+-- Paste without yanking replaced text
+vim.keymap.set('v', 'p', '"_dP')
+```
+
+### System Clipboard
+
+```lua
+-- Copy to system clipboard
+vim.keymap.set({'n', 'v'}, '<leader>y', '"+y', { desc = 'Copy to clipboard' })
+vim.keymap.set('n', '<leader>Y', '"+Y', { desc = 'Copy line to clipboard' })
+
+-- Paste from system clipboard
+vim.keymap.set({'n', 'v'}, '<leader>p', '"+p', { desc = 'Paste from clipboard' })
+```
+
+### Clear Search Highlight
+
+```lua
+vim.keymap.set('n', '<Esc>', ':nohlsearch<CR>', { silent = true })
+-- Or with <leader>
+vim.keymap.set('n', '<leader>h', ':nohlsearch<CR>', { desc = 'Clear highlight' })
+```
+
+## Using Lua Functions
+
+Keymaps can execute Lua functions for complex behavior:
+
+```lua
+-- Toggle line numbers
+vim.keymap.set('n', '<leader>n', function()
+  vim.opt.number = not vim.opt.number:get()
+  vim.opt.relativenumber = not vim.opt.relativenumber:get()
+end, { desc = 'Toggle line numbers' })
+
+-- Format current buffer
+vim.keymap.set('n', '<leader>f', function()
+  vim.lsp.buf.format({ async = true })
+end, { desc = 'Format buffer' })
+
+-- Quick list diagnostics
+vim.keymap.set('n', '<leader>d', function()
+  vim.diagnostic.setqflist()
+end, { desc = 'Diagnostics to quickfix' })
+```
+
+## Special Key Notation
+
+Neovim uses special notation for keys:
+
+<CodeGroup>
+```lua Modifiers
+<C-...>    -- Control + key
+<A-...>    -- Alt + key (Meta)
+<M-...>    -- Meta (same as Alt)
+<S-...>    -- Shift + key
+<D-...>    -- Command (macOS only)
+
+-- Combinations
+<C-S-...>  -- Ctrl + Shift + key
+<A-C-...>  -- Alt + Ctrl + key
+```
+
+```lua Special Keys
+<CR>       -- Enter/Return
+<Esc>      -- Escape
+<Tab>      -- Tab
+<S-Tab>    -- Shift + Tab
+<Space>    -- Space
+<BS>       -- Backspace
+<Del>      -- Delete
+<Up>, <Down>, <Left>, <Right>  -- Arrow keys
+<F1> - <F12>                   -- Function keys
+<leader>   -- Leader key (configurable)
+```
+
+```lua Other
+<lt>       -- Literal < character
+<Bar>      -- Literal | character
+<Bslash>   -- Literal \ character
+```
+</CodeGroup>
+
+## Mode-Specific Keymaps
+
+### Insert Mode
+
+```lua
+-- Quick escape
+vim.keymap.set('i', 'jk', '<Esc>')
+vim.keymap.set('i', 'kj', '<Esc>')
+
+-- Navigation in insert mode
+vim.keymap.set('i', '<C-h>', '<Left>')
+vim.keymap.set('i', '<C-l>', '<Right>')
+vim.keymap.set('i', '<C-j>', '<Down>')
+vim.keymap.set('i', '<C-k>', '<Up>')
+
+-- Delete word backward
+vim.keymap.set('i', '<C-w>', '<C-o>db')
+```
+
+### Command-line Mode
+
+```lua
+-- Navigation in command mode
+vim.keymap.set('c', '<C-a>', '<Home>')
+vim.keymap.set('c', '<C-e>', '<End>')
+vim.keymap.set('c', '<C-h>', '<Left>')
+vim.keymap.set('c', '<C-l>', '<Right>')
+```
+
+### Operator-Pending Mode
+
+```lua
+-- Operate on entire buffer
+vim.keymap.set('o', 'ie', ':<C-u>normal! ggVG<CR>', { silent = true })
+
+-- Operate on function (requires treesitter)
+vim.keymap.set('o', 'if', '<Cmd>lua require"nvim-treesitter.textobjects.select".select("@function.inner")<CR>')
+```
+
+## Buffer-Local Keymaps
+
+Create mappings that only apply to specific buffers:
+
+```lua
+-- In a filetype config
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = 'python',
+  callback = function()
+    -- Only applies to Python files
+    vim.keymap.set('n', '<leader>r', ':!python3 %<CR>', {
+      buffer = true,
+      desc = 'Run Python file',
+    })
+  end,
+})
+
+-- Or set for current buffer
+vim.keymap.set('n', '<leader>r', ':!python3 %<CR>', {
+  buffer = 0,  -- 0 means current buffer
+})
+```
+
+## The `<Cmd>` Pseudo-Key
+
+Use `<Cmd>` to execute commands without changing modes:
+
+```lua
+-- Traditional mapping (changes to command mode briefly)
+vim.keymap.set('n', '<leader>w', ':write<CR>')
+
+-- Using <Cmd> (stays in current mode)
+vim.keymap.set('n', '<leader>w', '<Cmd>write<CR>')
+
+-- Benefits in visual mode (doesn't lose selection)
+vim.keymap.set('v', '<leader>f', '<Cmd>lua vim.lsp.buf.format()<CR>')
+
+-- Works in insert mode without leaving it
+vim.keymap.set('i', '<C-s>', '<Cmd>write<CR>')
+```
+
+<Note>
+`<Cmd>` mappings:
+- Execute commands directly without mode changes
+- Don't trigger CmdlineEnter/CmdlineLeave events
+- More performant for frequent operations
+- Preserve Visual mode selection
+</Note>
+
+## Viewing and Debugging Keymaps
+
+<Steps>
+  <Step title="List all mappings">
+    ```vim
+    :map          " All modes
+    :nmap         " Normal mode
+    :imap         " Insert mode
+    :vmap         " Visual mode
+    ```
+  </Step>
+
+  <Step title="List specific mapping">
+    ```vim
+    :map <leader>w
+    :verbose map <leader>w  " Shows where it was defined
+    ```
+  </Step>
+
+  <Step title="List in Lua">
+    ```lua
+    :lua vim.print(vim.api.nvim_get_keymap('n'))
+    ```
+  </Step>
+</Steps>
+
+## Removing Keymaps
+
+```lua
+-- Remove a keymap
+vim.keymap.del('n', '<leader>w')
+
+-- Remove buffer-local keymap
+vim.keymap.del('n', '<leader>w', { buffer = 0 })
+
+-- Disable default mapping
+vim.keymap.set('n', 'Q', '<Nop>')  -- Disable Ex mode
+```
+
+## Vimscript vs Lua Mapping
+
+<CodeGroup>
+```lua Lua (Recommended)
+vim.keymap.set('n', '<leader>w', ':write<CR>', {
+  desc = 'Write file',
+  silent = true,
+})
+
+vim.keymap.set({'n', 'v'}, '<leader>y', '"+y')
+
+vim.keymap.set('n', '<leader>f', function()
+  vim.lsp.buf.format()
+end)
+```
+
+```vim Vimscript (Legacy)
+" Normal mode non-recursive map
+nnoremap <leader>w :write<CR>
+
+" Multiple modes
+nnoremap <leader>y "+y
+vnoremap <leader>y "+y
+
+" With options
+nnoremap <silent> <leader>w :write<CR>
+```
+</CodeGroup>
+
+## Best Practices
+
+<Warning>
+**Avoid Shadowing Defaults**
+
+Before creating a mapping, check if it shadows useful default behavior:
+```vim
+:help <key>
+:help index
+```
+</Warning>
+
+<Note>
+**Keymap Guidelines**
+
+1. **Use `<leader>`** for custom mappings to avoid conflicts
+2. **Add descriptions** with `desc` option for documentation
+3. **Use `silent`** to avoid echoing commands
+4. **Prefer functions** for complex logic over command strings
+5. **Group related mappings** in your config
+6. **Document non-obvious mappings** with comments
+</Note>
+
+## See Also
+
+- [init.lua Configuration](/configuration/init-lua) - Setting up keymaps in your config
+- [User Commands](/configuration/user-commands) - Creating custom commands
+- `:help key-mapping` - Detailed mapping documentation
+- `:help vim.keymap.set()` - Lua API reference
+- `:help map-overview` - Mapping command overview
+- `:help keycodes` - Special key notation

@@ -1,0 +1,560 @@
+---
+title: Code Folding with Treesitter
+description: Configure treesitter-based code folding for intelligent syntax-aware folds
+---
+
+Treesitter provides intelligent, syntax-aware code folding based on the structure of your code rather than indentation or markers.
+
+## Basic Setup
+
+### Enable Treesitter Folding
+
+Set the fold method to use treesitter's `foldexpr`:
+
+```lua
+vim.wo.foldmethod = 'expr'
+vim.wo.foldexpr = 'v:lua.vim.treesitter.foldexpr()'
+
+-- Optional: start with all folds open
+vim.wo.foldlevel = 99
+
+-- Optional: configure fold display
+vim.wo.foldcolumn = '1'
+vim.wo.foldtext = ''
+```
+
+### Per-Filetype Configuration
+
+```lua
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = { 'lua', 'python', 'javascript' },
+  callback = function()
+    vim.wo.foldmethod = 'expr'
+    vim.wo.foldexpr = 'v:lua.vim.treesitter.foldexpr()'
+  end,
+})
+```
+
+## Fold Options
+
+### foldminlines
+
+Minimum number of lines for a fold:
+
+```lua
+-- Only fold blocks with at least 3 lines
+vim.wo.foldminlines = 3
+
+-- Default is 1 (fold everything)
+vim.wo.foldminlines = 1
+```
+
+### foldnestmax
+
+Maximum fold nesting:
+
+```lua
+-- Limit to 3 levels of nested folds
+vim.wo.foldnestmax = 3
+
+-- Default is 20
+vim.wo.foldnestmax = 20
+```
+
+### foldlevelstart
+
+Initial fold level when opening files:
+
+```lua
+-- Start with all folds open
+vim.wo.foldlevelstart = 99
+
+-- Start with all folds closed
+vim.wo.foldlevelstart = 0
+
+-- Start with first level open
+vim.wo.foldlevelstart = 1
+```
+
+## Creating Fold Queries
+
+### Basic Fold Query
+
+Create `queries/{lang}/folds.scm` in your config:
+
+<CodeGroup>
+```scheme Lua Folds
+;; queries/lua/folds.scm
+
+[
+  (do_statement)
+  (while_statement)
+  (repeat_statement)
+  (if_statement)
+  (for_statement)
+  (function_declaration)
+  (function_definition)
+  (table_constructor)
+] @fold
+```
+
+```scheme Python Folds
+;; queries/python/folds.scm
+
+[
+  (function_definition)
+  (class_definition)
+  (for_statement)
+  (while_statement)
+  (with_statement)
+  (if_statement)
+  (try_statement)
+  (match_statement)
+] @fold
+```
+
+```scheme JavaScript Folds
+;; queries/javascript/folds.scm
+
+[
+  (function_declaration)
+  (arrow_function)
+  (class_declaration)
+  (method_definition)
+  (object)
+  (array)
+  (statement_block)
+  (if_statement)
+  (for_statement)
+  (while_statement)
+  (switch_statement)
+] @fold
+```
+</CodeGroup>
+
+### Trimming Fold Regions
+
+Use the `#trim!` directive to control whitespace:
+
+```scheme
+; Trim blank lines from end (default behavior)
+((function_definition) @fold
+  (#trim! @fold))
+
+; Trim blank lines from both start and end
+((class_definition) @fold
+  (#trim! @fold 1 0 1 0))
+
+; Trim all whitespace from both sides
+((block) @fold
+  (#trim! @fold 1 1 1 1))
+```
+
+Trim parameters: `start_lines`, `start_chars`, `end_lines`, `end_chars`
+
+### Multi-Node Folds
+
+Fold from one node to another:
+
+```scheme
+; Fold from function keyword to end keyword
+(function_declaration
+  "function" @fold
+  "end" @fold) @fold
+
+; Fold parameter lists
+(parameters
+  "(" @fold
+  ")" @fold) @fold
+```
+
+### Conditional Folds
+
+Use predicates to control when nodes fold:
+
+```scheme
+; Only fold long comments
+((comment) @fold
+  (#lua-match? @fold "\n.*\n"))  ; Contains newlines
+
+; Only fold large tables
+((table_constructor) @fold
+  (#set! fold.minlines 5))
+```
+
+## Fold Queries by Language
+
+### C/C++ Folds
+
+```scheme
+;; queries/c/folds.scm
+
+[
+  (function_definition)
+  (struct_specifier)
+  (enum_specifier)
+  (union_specifier)
+  (if_statement)
+  (switch_statement)
+  (while_statement)
+  (for_statement)
+  (do_statement)
+  (case_statement)
+] @fold
+
+; Fold preprocessor regions
+((preproc_if) @fold)
+((preproc_ifdef) @fold)
+((preproc_elif) @fold)
+```
+
+### Rust Folds
+
+```scheme
+;; queries/rust/folds.scm
+
+[
+  (function_item)
+  (impl_item)
+  (trait_item)
+  (struct_item)
+  (enum_item)
+  (mod_item)
+  (block)
+  (match_expression)
+  (if_expression)
+  (while_expression)
+  (for_expression)
+  (loop_expression)
+] @fold
+```
+
+### TypeScript Folds
+
+```scheme
+;; queries/typescript/folds.scm
+;; inherits: javascript
+
+[
+  (interface_declaration)
+  (type_alias_declaration)
+  (enum_declaration)
+  (namespace_declaration)
+] @fold
+```
+
+### Markdown Folds
+
+```scheme
+;; queries/markdown/folds.scm
+
+(section) @fold
+
+; Fold code blocks
+(fenced_code_block) @fold
+
+; Fold lists
+(list) @fold
+```
+
+## Working with Folds
+
+### Basic Fold Commands
+
+```vim
+" Open fold under cursor
+zo
+
+" Close fold under cursor
+zc
+
+" Toggle fold under cursor
+za
+
+" Open all folds
+zR
+
+" Close all folds
+zM
+
+" Open all folds at cursor
+zO
+
+" Close all folds at cursor
+zC
+```
+
+### Fold Navigation
+
+```vim
+" Move to next fold
+zj
+
+" Move to previous fold
+zk
+
+" Move to start of fold
+[z
+
+" Move to end of fold
+]z
+```
+
+### Fold Levels
+
+```vim
+" Set fold level (0-9)
+zm  " Decrease fold level (close one level)
+zr  " Increase fold level (open one level)
+
+" Set specific fold level
+:set foldlevel=1
+:set foldlevel=99  " Open all
+```
+
+## Advanced Configuration
+
+### Custom Fold Text
+
+Customize how folded lines display:
+
+```lua
+function _G.custom_fold_text()
+  local line = vim.fn.getline(vim.v.foldstart)
+  local line_count = vim.v.foldend - vim.v.foldstart + 1
+  return line .. ' ... ' .. line_count .. ' lines'
+end
+
+vim.wo.foldtext = 'v:lua.custom_fold_text()'
+```
+
+### Rich Fold Text with Treesitter
+
+```lua
+function _G.treesitter_fold_text()
+  local line = vim.fn.getline(vim.v.foldstart)
+  local line_count = vim.v.foldend - vim.v.foldstart + 1
+  
+  -- Get node at fold start
+  local node = vim.treesitter.get_node({
+    bufnr = 0,
+    pos = { vim.v.foldstart - 1, 0 }
+  })
+  
+  if node then
+    local node_type = node:type()
+    return string.format('%s [%s] ... %d lines', 
+      line, node_type, line_count)
+  end
+  
+  return line .. ' ... ' .. line_count .. ' lines'
+end
+
+vim.wo.foldtext = 'v:lua.treesitter_fold_text()'
+```
+
+### Fold Colors
+
+```lua
+-- Customize fold highlight groups
+vim.api.nvim_set_hl(0, 'Folded', {
+  bg = '#1e1e1e',
+  fg = '#808080',
+  italic = true,
+})
+
+vim.api.nvim_set_hl(0, 'FoldColumn', {
+  bg = '#1e1e1e',
+  fg = '#808080',
+})
+```
+
+### Auto-Save Folds
+
+```lua
+-- Save and restore folds automatically
+local fold_group = vim.api.nvim_create_augroup('AutoSaveFolds', {})
+
+vim.api.nvim_create_autocmd('BufWinLeave', {
+  group = fold_group,
+  pattern = '*',
+  command = 'silent! mkview',
+})
+
+vim.api.nvim_create_autocmd('BufWinEnter', {
+  group = fold_group,
+  pattern = '*',
+  command = 'silent! loadview',
+})
+```
+
+## Troubleshooting
+
+### Folds Not Working
+
+<AccordionGroup>
+<Accordion title="Check if parser is installed">
+```lua
+-- Check if language has a parser
+local parser = vim.treesitter.get_parser(0, 'lua', { error = false })
+if not parser then
+  print("No parser found")
+end
+```
+</Accordion>
+
+<Accordion title="Check if fold query exists">
+```lua
+-- Check if fold query exists
+local query = vim.treesitter.query.get('lua', 'folds')
+if not query then
+  print("No fold query found")
+else
+  print("Found", #query.captures, "captures")
+end
+```
+</Accordion>
+
+<Accordion title="Inspect fold levels">
+```lua
+-- Check fold level for current line
+local foldexpr = vim.wo.foldexpr
+if foldexpr:match('treesitter') then
+  local level = vim.treesitter.foldexpr(vim.fn.line('.'))
+  print("Fold level:", level)
+end
+```
+</Accordion>
+
+<Accordion title="Verify foldmethod is set">
+```vim
+:set foldmethod?
+" Should show: foldmethod=expr
+
+:set foldexpr?
+" Should show: foldexpr=v:lua.vim.treesitter.foldexpr()
+```
+</Accordion>
+</AccordionGroup>
+
+### Performance Issues
+
+<Warning>
+**Large files may fold slowly**
+
+Treesitter folding can be slow on very large files. Consider:
+
+```lua
+-- Disable for large files
+vim.api.nvim_create_autocmd('BufReadPre', {
+  callback = function()
+    local lines = vim.api.nvim_buf_line_count(0)
+    if lines > 10000 then
+      vim.wo.foldmethod = 'indent'
+    else
+      vim.wo.foldmethod = 'expr'
+      vim.wo.foldexpr = 'v:lua.vim.treesitter.foldexpr()'
+    end
+  end,
+})
+```
+</Warning>
+
+## Example Configurations
+
+### Complete Fold Setup
+
+```lua
+-- Fold configuration
+local fold_group = vim.api.nvim_create_augroup('TreesitterFold', {})
+
+vim.api.nvim_create_autocmd('FileType', {
+  group = fold_group,
+  pattern = { 
+    'lua', 'python', 'javascript', 'typescript',
+    'rust', 'go', 'c', 'cpp', 'java'
+  },
+  callback = function()
+    -- Enable treesitter folding
+    vim.wo.foldmethod = 'expr'
+    vim.wo.foldexpr = 'v:lua.vim.treesitter.foldexpr()'
+    
+    -- Fold configuration
+    vim.wo.foldlevel = 99      -- Open all folds initially
+    vim.wo.foldminlines = 1    -- Minimum lines to fold
+    vim.wo.foldnestmax = 10    -- Max fold depth
+    
+    -- Display
+    vim.wo.foldcolumn = '1'    -- Show fold column
+    vim.wo.foldenable = true   -- Enable folding
+  end,
+})
+```
+
+### Keybindings
+
+```lua
+-- Fold keybindings
+local opts = { noremap = true, silent = true }
+
+-- Toggle fold
+vim.keymap.set('n', '<Space>', 'za', opts)
+
+-- Open all folds
+vim.keymap.set('n', 'zR', function()
+  vim.wo.foldlevel = 99
+end, opts)
+
+-- Close all folds
+vim.keymap.set('n', 'zM', function()
+  vim.wo.foldlevel = 0
+end, opts)
+
+-- Fold level shortcuts
+vim.keymap.set('n', 'z1', function() vim.wo.foldlevel = 1 end, opts)
+vim.keymap.set('n', 'z2', function() vim.wo.foldlevel = 2 end, opts)
+vim.keymap.set('n', 'z3', function() vim.wo.foldlevel = 3 end, opts)
+```
+
+## Best Practices
+
+<Tip>
+**Start with all folds open**
+
+Most users prefer to start with code unfolded:
+
+```lua
+vim.wo.foldlevel = 99
+vim.wo.foldlevelstart = 99
+```
+</Tip>
+
+<Tip>
+**Use foldminlines for cleaner folds**
+
+Avoid folding very small blocks:
+
+```lua
+-- Only fold blocks with 3+ lines
+vim.wo.foldminlines = 3
+```
+</Tip>
+
+<Tip>
+**Extend existing fold queries**
+
+Instead of replacing, extend built-in fold queries:
+
+```scheme
+;; extends
+
+; Your additional fold patterns
+(custom_block) @fold
+```
+</Tip>
+
+## See Also
+
+- [API Reference](/treesitter/api) - vim.treesitter.foldexpr() details
+- [Custom Queries](/treesitter/custom-queries) - Creating fold queries
+- [Text Objects](/treesitter/textobjects) - Navigate by syntax nodes

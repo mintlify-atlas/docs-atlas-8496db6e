@@ -1,0 +1,409 @@
+---
+title: Lua Code Style Guide
+description: Coding standards and style guidelines for contributing to Neovim's Lua codebase
+---
+
+Neovim's Lua code follows consistent style guidelines to maintain readability and quality. This guide covers essential rules for Lua development in Neovim.
+
+## Overview
+
+Lua code in Neovim is automatically formatted using [StyLua](https://github.com/JohnnyMorganz/StyLua). The formatting rules are defined in `.stylua.toml`.
+
+<Note>
+  Use `make format` or `make formatlua` to automatically format your Lua code.
+</Note>
+
+## StyLua Configuration
+
+Neovim's `.stylua.toml` configuration:
+
+```toml
+column_width = 100
+line_endings = "Unix"
+indent_type = "Spaces"
+indent_width = 2
+quote_style = "AutoPreferSingle"
+call_parentheses = "Input"
+```
+
+### Key Settings Explained
+
+<Steps>
+  <Step title="Line width: 100 characters">
+    Keep lines under 100 characters when possible.
+  </Step>
+  
+  <Step title="Indentation: 2 spaces">
+    Use 2 spaces for indentation (no tabs).
+  </Step>
+  
+  <Step title="Quotes: prefer single quotes">
+    Use single quotes for strings when possible: `'hello'` instead of `"hello"`.
+  </Step>
+  
+  <Step title="Parentheses: maintain input style">
+    Keep function call parentheses as written in the input.
+  </Step>
+</Steps>
+
+## File Organization
+
+### Runtime Lua Files
+
+Neovim's Lua runtime is organized into:
+
+- `runtime/lua/vim/_core/` - Core modules (precompiled to bytecode)
+- `runtime/lua/vim/` - Public API modules
+- `runtime/lua/vim/lsp/` - LSP implementation
+
+<Tip>
+  Changes to `runtime/lua/vim/_core/` modules require rebuilding Nvim, or start with `--luamod-dev` flag:
+  ```bash
+  VIMRUNTIME=./runtime ./build/bin/nvim --luamod-dev
+  ```
+</Tip>
+
+### Module Structure
+
+Lua modules should follow this general structure:
+
+```lua
+--- Module description
+---
+--- Longer explanation of what this module does
+
+local M = {}
+
+--- Brief function description
+---
+--- @param arg1 string First argument
+--- @param arg2 number Second argument
+--- @return boolean Success indicator
+function M.my_function(arg1, arg2)
+  -- Implementation
+end
+
+return M
+```
+
+## Documentation Style
+
+### Function Documentation
+
+Use [LuaLS](https://luals.github.io/wiki/annotations/) annotations for all public functions:
+
+```lua
+--- Gets the current buffer name
+---
+--- This function retrieves the full path of the current buffer.
+--- If the buffer has no name, returns an empty string.
+---
+--- @param bufnr number|nil Buffer number (0 or nil for current)
+--- @return string Buffer name or empty string
+function M.get_buffer_name(bufnr)
+  bufnr = bufnr or 0
+  return vim.api.nvim_buf_get_name(bufnr)
+end
+```
+
+### Type Annotations
+
+<CodeGroup>
+```lua Required Parameters
+--- @param name string User's name
+--- @param age number User's age
+```
+
+```lua Optional Parameters
+--- @param bufnr number|nil Buffer number (optional)
+--- @param opts table|nil Configuration options
+```
+
+```lua Multiple Types
+--- @param value string|number|boolean Accepts multiple types
+--- @param callback fun(result: string): nil Callback function
+```
+
+```lua Return Types
+--- @return boolean Success status
+--- @return string|nil Error message if failed
+```
+</CodeGroup>
+
+### Common Annotations
+
+| Annotation | Purpose | Example |
+|------------|---------|----------|
+| `@param` | Document parameter | `@param name string` |
+| `@return` | Document return value | `@return boolean` |
+| `@private` | Mark as private/internal | `@private` |
+| `@nodoc` | Exclude from documentation | `@nodoc` |
+| `@deprecated` | Mark as deprecated | `@deprecated Use new_func instead` |
+| `@class` | Define a class | `@class MyClass` |
+| `@field` | Define class field | `@field name string` |
+
+### Private Functions
+
+<Note>
+  Private functions should be underscore-prefixed. Prefixing with an underscore implies `@nodoc`.
+</Note>
+
+<CodeGroup>
+```lua Public Function
+--- Public function available to users
+function M.public_function()
+  return M._internal_helper()
+end
+```
+
+```lua Private Function
+--- @private
+--- Internal helper function
+function M._internal_helper()
+  -- Implementation
+end
+```
+</CodeGroup>
+
+## Naming Conventions
+
+### Variables and Functions
+
+Use `snake_case` for variables and functions:
+
+```lua
+local buffer_count = 0
+local function get_buffer_name(bufnr)
+  -- ...
+end
+```
+
+### Constants
+
+Use `UPPER_SNAKE_CASE` for constants:
+
+```lua
+local MAX_BUFFER_SIZE = 1024
+local DEFAULT_TIMEOUT = 5000
+```
+
+### Module Names
+
+Use lowercase with underscores:
+
+```
+vim/lsp/buf.lua
+vim/treesitter/query.lua
+vim/_core/editor.lua
+```
+
+## Best Practices
+
+### Local by Default
+
+Always use `local` unless you need a global:
+
+<CodeGroup>
+```lua Good
+local function helper()
+  return 42
+end
+
+local M = {}
+function M.public_function()
+  return helper()
+end
+```
+
+```lua Bad
+function helper()  -- ❌: Creates global
+  return 42
+end
+```
+</CodeGroup>
+
+### Use vim.validate()
+
+Validate function parameters at the start:
+
+```lua
+function M.set_option(name, value)
+  vim.validate({
+    name = { name, 'string' },
+    value = { value, { 'string', 'number', 'boolean' } },
+  })
+  
+  -- Implementation
+end
+```
+
+### Prefer vim.api Over vim.fn
+
+Use the native API when possible:
+
+<CodeGroup>
+```lua Preferred
+local bufnr = vim.api.nvim_get_current_buf()
+local line = vim.api.nvim_get_current_line()
+```
+
+```lua Avoid
+local bufnr = vim.fn.bufnr()
+local line = vim.fn.getline('.')
+```
+</CodeGroup>
+
+### Error Handling
+
+Use `pcall` for operations that might fail:
+
+```lua
+local ok, result = pcall(function()
+  return vim.api.nvim_get_var('my_var')
+end)
+
+if not ok then
+  vim.notify('Variable not found: ' .. result, vim.log.levels.WARN)
+  return
+end
+```
+
+### Table Construction
+
+Use consistent formatting for tables:
+
+```lua
+-- Short tables on one line
+local opts = { silent = true, noremap = true }
+
+-- Long tables with multiple fields
+local config = {
+  name = 'my_plugin',
+  version = '1.0.0',
+  author = 'Nvim Dev',
+  settings = {
+    enabled = true,
+    timeout = 5000,
+  },
+}
+```
+
+## Testing
+
+Write tests for Lua code in `test/functional/` or `test/unit/`:
+
+```lua
+describe('my_module', function()
+  before_each(function()
+    -- Setup
+  end)
+  
+  it('does something correctly', function()
+    local result = my_module.do_something()
+    eq(expected_value, result)
+  end)
+  
+  it('handles errors gracefully', function()
+    expect_error(function()
+      my_module.do_invalid_thing()
+    end, 'Invalid argument')
+  end)
+end)
+```
+
+## Formatting Your Code
+
+<Steps>
+  <Step title="Install StyLua (optional)">
+    StyLua is included in Nvim's build dependencies, but you can install it separately:
+    ```bash
+    cargo install stylua
+    ```
+  </Step>
+  
+  <Step title="Format your changes">
+    Use the make target to format Lua files:
+    ```bash
+    make formatlua
+    ```
+    Or format all code:
+    ```bash
+    make format
+    ```
+  </Step>
+  
+  <Step title="Verify before committing">
+    Check that formatting is correct:
+    ```bash
+    make lint
+    ```
+  </Step>
+</Steps>
+
+## Generating Documentation
+
+Lua documentation is auto-generated from docstrings:
+
+```bash
+# Generate :help documentation
+make doc
+
+# Validate documentation
+make lintdoc
+```
+
+The documentation generator:
+- Parses LuaLS annotations from `runtime/lua/vim/`
+- Generates `runtime/doc/lua.txt`, `runtime/doc/lsp.txt`, etc.
+- Validates cross-references and links
+
+## Common Patterns
+
+### Optional Parameters with Defaults
+
+```lua
+--- Configure the plugin
+---
+--- @param opts table|nil Configuration options
+---   - enabled (boolean): Enable the feature (default: true)
+---   - timeout (number): Timeout in ms (default: 5000)
+function M.setup(opts)
+  opts = opts or {}
+  
+  local config = {
+    enabled = opts.enabled ~= false,  -- Default true
+    timeout = opts.timeout or 5000,
+  }
+  
+  -- Use config
+end
+```
+
+### Iterator Pattern
+
+```lua
+--- Iterate over all buffers
+---
+--- @return fun(): number Buffer iterator
+function M.iter_buffers()
+  local buffers = vim.api.nvim_list_bufs()
+  local i = 0
+  
+  return function()
+    i = i + 1
+    return buffers[i]
+  end
+end
+
+-- Usage
+for bufnr in M.iter_buffers() do
+  print(bufnr)
+end
+```
+
+## See Also
+
+- [C Code Style Guide](/development/code-style) - Style guide for C code
+- [Documentation Standards](/development/documentation) - How to document your code
+- [:help dev-lua-doc](https://neovim.io/doc/user/dev.html#dev-lua-doc) - Official Lua documentation guide
+- [LuaLS Annotations](https://luals.github.io/wiki/annotations/) - Complete annotation reference

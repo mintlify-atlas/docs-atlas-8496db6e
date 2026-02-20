@@ -1,80 +1,374 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: Quick Start
+description: Get started with Neovim in 5 minutes
 ---
 
-## Get started in three steps
+# Quick Start Guide
 
-Get your documentation site running locally and make your first customization.
+Get up and running with Neovim in just a few minutes. This guide assumes you've already [installed Neovim](/installation).
 
-### Step 1: Set up your local environment
+## Launch Neovim
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+Simply run:
 
-### Step 2: Deploy your changes
-
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
-
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
-
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
-
-### Step 3: Go live
-
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
-
-## Next steps
-
-Now that you have your docs running, explore these key features:
-
-<CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
-</CardGroup>
+```bash
+nvim
+```
 
 <Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
+  The command is `nvim`, not `neovim`.
 </Note>
+
+## Learn the Basics
+
+### Interactive Tutorial
+
+The best way to learn Neovim is through the built-in interactive tutorial. It takes about 30 minutes:
+
+```vim
+:Tutor<Enter>
+```
+
+Alternatively, watch this [10-minute video introduction](https://youtu.be/TQn2hJeHQbM).
+
+### Essential Commands
+
+<Steps>
+  <Step title="Enter Insert Mode">
+    Press `i` to start typing text. Neovim starts in "Normal" mode by default.
+    
+    ```
+    i    " Insert before cursor
+    a    " Insert after cursor
+    o    " Open new line below
+    ```
+  </Step>
+  
+  <Step title="Return to Normal Mode">
+    Press `<Esc>` to return to Normal mode from Insert mode.
+    
+    ```
+    <Esc>    " Return to Normal mode
+    ```
+  </Step>
+  
+  <Step title="Save and Quit">
+    In Normal mode, type these commands:
+    
+    ```vim
+    :w<Enter>     " Save (write) the file
+    :q<Enter>     " Quit
+    :wq<Enter>    " Save and quit
+    :q!<Enter>    " Quit without saving
+    ```
+  </Step>
+  
+  <Step title="Navigate">
+    Use these keys in Normal mode:
+    
+    ```
+    h j k l    " Left, Down, Up, Right
+    w          " Jump forward by word
+    b          " Jump backward by word
+    0          " Jump to start of line
+    $          " Jump to end of line
+    gg         " Jump to start of file
+    G          " Jump to end of file
+    ```
+  </Step>
+</Steps>
+
+<Tip>
+  Run `:help` to access Neovim's comprehensive built-in documentation.
+</Tip>
+
+## Configuration
+
+Neovim is configured using Lua (or Vimscript). The configuration file is called `init.lua`.
+
+### Create Your Config File
+
+From within Neovim, create your config file:
+
+```vim
+:exe 'edit' stdpath('config') .. '/init.lua'
+:write ++p
+```
+
+This creates the file at:
+- **Linux/macOS**: `~/.config/nvim/init.lua`
+- **Windows**: `~/AppData/Local/nvim/init.lua`
+
+### Start with the Example Config
+
+Neovim provides an example configuration to help you get started:
+
+```vim
+:exe 'edit' stdpath('config') .. '/init.lua'
+:read $VIMRUNTIME/example_init.lua
+```
+
+<Note>
+  See `:help lua-guide` for practical notes on using Lua to configure Nvim.
+</Note>
+
+### Basic Configuration Example
+
+Here's a minimal `init.lua` to get started:
+
+```lua
+-- Set leader key to space
+vim.g.mapleader = ' '
+vim.g.maplocalleader = ' '
+
+-- Enable line numbers
+vim.opt.number = true
+vim.opt.relativenumber = true
+
+-- Enable mouse support
+vim.opt.mouse = 'a'
+
+-- Set tab width
+vim.opt.tabstop = 2
+vim.opt.shiftwidth = 2
+vim.opt.expandtab = true
+
+-- Enable smart indenting
+vim.opt.smartindent = true
+
+-- Enable search highlighting
+vim.opt.hlsearch = true
+vim.opt.incsearch = true
+
+-- Enable 24-bit color
+vim.opt.termguicolors = true
+
+-- Set scrolloff (lines to keep visible around cursor)
+vim.opt.scrolloff = 8
+
+-- Enable file type detection
+vim.cmd('filetype plugin indent on')
+
+-- Set clipboard to use system clipboard
+vim.opt.clipboard = 'unnamedplus'
+```
+
+### Apply Configuration Changes
+
+After editing your config, restart Neovim:
+
+```vim
+:restart
+```
+
+Or reload the configuration without restarting:
+
+```vim
+:source $MYVIMRC
+```
+
+## Verify Your Setup
+
+Run the health check to verify everything is working:
+
+```vim
+:checkhealth
+```
+
+This command checks:
+- Provider status (Python, Ruby, Node.js, Perl)
+- Clipboard support
+- Terminal capabilities
+- Plugin manager status
+
+<Warning>
+  If you see warnings about Python or clipboard providers, you may need to install additional packages. Follow the instructions in the `:checkhealth` output.
+</Warning>
+
+## Language Server Protocol (LSP)
+
+"IDE" features in Nvim are provided by the built-in LSP client. Here's a minimal setup:
+
+### Install a Language Server
+
+For example, to install the TypeScript language server:
+
+```bash
+npm install -g typescript-language-server typescript
+```
+
+### Configure LSP in init.lua
+
+Add this to your `init.lua`:
+
+```lua
+-- Start language server for TypeScript/JavaScript
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = {'typescript', 'javascript'},
+  callback = function()
+    vim.lsp.start({
+      name = 'typescript-language-server',
+      cmd = {'typescript-language-server', '--stdio'},
+    })
+  end,
+})
+
+-- LSP keybindings (add after starting LSP)
+vim.keymap.set('n', 'gd', vim.lsp.buf.definition, { desc = 'Go to definition' })
+vim.keymap.set('n', 'K', vim.lsp.buf.hover, { desc = 'Hover documentation' })
+vim.keymap.set('n', 'gr', vim.lsp.buf.references, { desc = 'Find references' })
+vim.keymap.set('n', '<leader>ca', vim.lsp.buf.code_action, { desc = 'Code action' })
+vim.keymap.set('n', '<leader>rn', vim.lsp.buf.rename, { desc = 'Rename' })
+```
+
+<Tip>
+  See `:help lsp` for complete LSP documentation.
+</Tip>
+
+## Terminal Emulator
+
+Neovim has a built-in terminal emulator:
+
+```vim
+:terminal
+```
+
+Useful terminal keybindings:
+
+```lua
+-- Exit terminal mode
+vim.keymap.set('t', '<Esc>', '<C-\\><C-n>', { desc = 'Exit terminal mode' })
+
+-- Easy terminal navigation
+vim.keymap.set('t', '<C-h>', '<C-\\><C-n><C-w>h')
+vim.keymap.set('t', '<C-j>', '<C-\\><C-n><C-w>j')
+vim.keymap.set('t', '<C-k>', '<C-\\><C-n><C-w>k')
+vim.keymap.set('t', '<C-l>', '<C-\\><C-n><C-w>l')
+```
+
+<Note>
+  Press `<C-\><C-n>` to exit terminal mode and return to normal mode.
+</Note>
+
+## Popular "Distributions"
+
+If you want to see what Neovim can do with a full configuration, try one of these popular "distributions":
+
+<CardGroup cols={3}>
+  <Card title="LazyVim" icon="rocket" href="https://www.lazyvim.org/">
+    Full-featured, highly configurable
+  </Card>
+  <Card title="NvChad" icon="sparkles" href="https://nvchad.com/">
+    Blazing fast, beautiful UI
+  </Card>
+  <Card title="AstroNvim" icon="star" href="https://astronvim.com/">
+    Community-driven configuration
+  </Card>
+</CardGroup>
+
+<Warning>
+  Note: Neovim is not affiliated with these projects and does not support them. We recommend learning Nvim from its stock configuration first, then incrementally adding options and plugins as you discover needs.
+</Warning>
+
+## XDG Base Directories
+
+Neovim follows the XDG base directory standard. Your files are stored in:
+
+<CodeGroup>
+```bash Linux/macOS
+~/.config/nvim/           # Configuration
+~/.local/share/nvim/      # Data (shada, swap, undo)
+~/.cache/nvim/            # Cache
+```
+
+```powershell Windows
+~/AppData/Local/nvim/           # Configuration
+~/AppData/Local/nvim-data/      # Data
+~/AppData/Local/Temp/nvim/      # Cache
+```
+</CodeGroup>
+
+You can check these paths from within Neovim:
+
+```vim
+:echo stdpath('config')
+:echo stdpath('data')
+:echo stdpath('cache')
+```
+
+## Useful Commands
+
+<Accordion title="File Operations">
+  ```vim
+  :e filename    " Edit (open) a file
+  :w             " Write (save) the file
+  :wa            " Write all modified files
+  :q             " Quit
+  :qa            " Quit all windows
+  :wq            " Write and quit
+  :x             " Write (if modified) and quit
+  :q!            " Quit without saving
+  ```
+</Accordion>
+
+<Accordion title="Windows and Splits">
+  ```vim
+  :split         " Split window horizontally
+  :vsplit        " Split window vertically
+  <C-w>h/j/k/l   " Navigate between windows
+  <C-w>w         " Cycle through windows
+  <C-w>q         " Close current window
+  <C-w>=         " Make all windows equal size
+  ```
+</Accordion>
+
+<Accordion title="Buffers and Tabs">
+  ```vim
+  :ls            " List open buffers
+  :bnext         " Go to next buffer
+  :bprev         " Go to previous buffer
+  :bd            " Delete (close) buffer
+  :tabnew        " Open new tab
+  :tabnext       " Go to next tab
+  :tabprev       " Go to previous tab
+  gt             " Go to next tab (normal mode)
+  gT             " Go to previous tab (normal mode)
+  ```
+</Accordion>
+
+<Accordion title="Search and Replace">
+  ```vim
+  /pattern       " Search forward
+  ?pattern       " Search backward
+  n              " Next match
+  N              " Previous match
+  :%s/old/new/g  " Replace all occurrences in file
+  :s/old/new/g   " Replace all occurrences in line
+  ```
+</Accordion>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Transitioning from Vim" href="/transitioning-from-vim">
+    Already know Vim? Learn what's different in Neovim
+  </Card>
+  <Card title="Documentation" href="https://neovim.io/doc/" icon="book">
+    Explore the complete reference documentation
+  </Card>
+  <Card title="Plugins" href="https://github.com/neovim/neovim/wiki/Related-projects#plugins" icon="plug">
+    Discover community plugins and extensions
+  </Card>
+  <Card title="Contributing" href="https://github.com/neovim/neovim/blob/master/CONTRIBUTING.md" icon="code">
+    Contribute to Neovim development
+  </Card>
+</CardGroup>
+
+## Getting Help
+
+- `:help` - Built-in documentation (comprehensive!)
+- `:help lua-guide` - Lua configuration guide
+- `:help lsp` - LSP client documentation
+- `:Tutor` - Interactive tutorial
+- [Matrix Chat](https://app.element.io/#/room/#neovim:matrix.org) - Community chat
+- [GitHub Discussions](https://github.com/neovim/neovim/discussions) - Q&A and discussions

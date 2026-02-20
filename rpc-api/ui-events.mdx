@@ -1,0 +1,503 @@
+---
+title: UI Events
+description: Understanding Neovim's UI event system for building custom interfaces
+---
+
+Neovim's UI protocol enables external processes to implement custom user interfaces by receiving structured UI events over the RPC channel. This powerful system allows complete control over how Neovim's interface is rendered.
+
+## Overview
+
+UI events are sent via RPC notifications with method name `"redraw"` and contain a batch of screen update events. Each event is an array where the first element is the event name and remaining elements are parameter tuples.
+
+### Event Batching
+
+Multiple events of the same type can be sent contiguously without repeating the event name:
+
+```json
+['notification', 'redraw',
+  [
+    ['grid_resize', [2, 77, 36]],
+    ['grid_line',
+      [2, 0, 0, [[' ', 0, 77]], false],
+      [2, 1, 0, [['~', 7], [' ', 7, 76]], false]
+    ],
+    ['flush', []]
+  ]
+]
+```
+
+<Note>
+Events must be handled in order. The `flush` event indicates the screen has been completely redrawn.
+</Note>
+
+## Attaching a UI
+
+Call `nvim_ui_attach()` to activate UI events on a channel:
+
+```lua
+vim.api.nvim_ui_attach(channel_id, 80, 24, {
+  rgb = true,
+  ext_linegrid = true,
+  ext_multigrid = true
+})
+```
+
+<ParamField path="channel_id" type="integer" required>
+  The RPC channel ID
+</ParamField>
+
+<ParamField path="width" type="integer" required>
+  Requested screen columns (must be > 0)
+</ParamField>
+
+<ParamField path="height" type="integer" required>
+  Requested screen rows (must be > 0)
+</ParamField>
+
+<ParamField path="options" type="dict">
+  UI capability options (see below)
+</ParamField>
+
+## UI Options
+
+### Core Options
+
+<ParamField path="rgb" type="boolean" default="true">
+  Use 24-bit RGB colors (true) or 8-bit terminal colors (false)
+</ParamField>
+
+<ParamField path="override" type="boolean" default="false">
+  Enable requested capabilities even if not supported by all UIs
+</ParamField>
+
+### Extension Options
+
+<ParamField path="ext_linegrid" type="boolean">
+  Enable line-based grid events. Recommended for all new UIs. More efficient than legacy grid events.
+</ParamField>
+
+<ParamField path="ext_multigrid" type="boolean">
+  Enable per-window grid events. Automatically enables `ext_linegrid`.
+</ParamField>
+
+<ParamField path="ext_hlstate" type="boolean">
+  Receive detailed highlight state information. Automatically enables `ext_linegrid`.
+</ParamField>
+
+<ParamField path="ext_cmdline" type="boolean">
+  Externalize the command line
+</ParamField>
+
+<ParamField path="ext_messages" type="boolean">
+  Externalize messages. Automatically enables `ext_linegrid` and `ext_cmdline`.
+</ParamField>
+
+<ParamField path="ext_popupmenu" type="boolean">
+  Externalize popup menu completion and wildmenu
+</ParamField>
+
+<ParamField path="ext_tabline" type="boolean">
+  Externalize the tabline
+</ParamField>
+
+<ParamField path="ext_termcolors" type="boolean">
+  Use external default colors
+</ParamField>
+
+## Global Events
+
+These events are always emitted and describe global editor state.
+
+### mode_change
+
+```lua
+["mode_change", mode, mode_idx]
+```
+
+<ResponseField name="mode" type="string">
+  Current mode string ("n", "i", "v", etc.)
+</ResponseField>
+
+<ResponseField name="mode_idx" type="integer">
+  Index into the mode_info array from `mode_info_set`
+</ResponseField>
+
+Indicates the editor mode changed. UIs should update cursor style according to the mode properties.
+
+### mode_info_set
+
+```lua
+["mode_info_set", cursor_style_enabled, mode_info]
+```
+
+<ResponseField name="cursor_style_enabled" type="boolean">
+  Whether the UI should set cursor style
+</ResponseField>
+
+<ResponseField name="mode_info" type="array">
+  Array of mode property maps with keys:
+  - `cursor_shape`: "block", "horizontal", or "vertical"
+  - `cell_percentage`: Cell % occupied by cursor
+  - `blinkwait`, `blinkon`, `blinkoff`: Cursor blinking timing
+  - `attr_id`: Cursor highlight attribute ID
+  - `short_name`: Mode code ("n", "i", "v")
+  - `name`: Descriptive mode name
+</ResponseField>
+
+### option_set
+
+```lua
+["option_set", name, value]
+```
+
+UI-related option changed. Options include:
+- `arabicshape`, `ambiwidth`, `emoji`
+- `guifont`, `guifontwide`, `linespace`
+- `mousefocus`, `mousehide`, `mousemoveevent`
+- `pumblend`, `showtabline`, `termguicolors`
+- All `ext_*` options
+
+### set_title / set_icon
+
+```lua
+["set_title", title]
+["set_icon", icon]
+```
+
+Set window title and minimized icon title respectively.
+
+### chdir
+
+```lua
+["chdir", path]
+```
+
+The current directory changed.
+
+### mouse_on / mouse_off
+
+```lua
+["mouse_on"]
+["mouse_off"]
+```
+
+Mouse support enabled/disabled in current mode.
+
+### busy_start / busy_stop
+
+```lua
+["busy_start"]
+["busy_stop"]
+```
+
+<Warning>
+Misnamed events - indicate cursor rendering should stop/resume, not actual busyness.
+</Warning>
+
+### flush
+
+```lua
+["flush"]
+```
+
+Nvim finished redrawing. Display redrawn parts to the user.
+
+### bell / visual_bell
+
+```lua
+["bell"]
+["visual_bell"]
+```
+
+Notify user with audible or visual bell.
+
+### suspend
+
+```lua
+["suspend"]
+```
+
+The `:suspend` command or `CTRL-Z` was used. Terminal clients should suspend themselves.
+
+### restart
+
+```lua
+["restart", progpath, argv]
+```
+
+The `:restart` command was used. UI should restart Nvim with the provided program path and arguments.
+
+## Grid Events (Line-based)
+
+Activated by `ext_linegrid` option. Recommended for all new UIs.
+
+### grid_resize
+
+```lua
+["grid_resize", grid, width, height]
+```
+
+Resize or create a grid.
+
+### grid_clear
+
+```lua
+["grid_clear", grid]
+```
+
+Clear a grid.
+
+### grid_line
+
+```lua
+["grid_line", grid, row, col_start, cells, wrap]
+```
+
+<ResponseField name="grid" type="integer">
+  Grid identifier
+</ResponseField>
+
+<ResponseField name="row" type="integer">
+  Row number (0-based)
+</ResponseField>
+
+<ResponseField name="col_start" type="integer">
+  Starting column (0-based)
+</ResponseField>
+
+<ResponseField name="cells" type="array">
+  Array of `[text, hl_id?, repeat?]` tuples:
+  - `text`: UTF-8 text for the cell
+  - `hl_id`: Highlight ID (optional, uses previous if omitted)
+  - `repeat`: Repeat count (optional, defaults to 1)
+</ResponseField>
+
+<ResponseField name="wrap" type="boolean">
+  Line wraps to next row
+</ResponseField>
+
+Redraw a continuous part of a row. The most frequently used event.
+
+**Example:**
+```lua
+['grid_line', 1, 0, 0, 
+  [['Hello', 0], [' ', 0], ['World', 5, 1]], 
+  false
+]
+```
+
+### grid_cursor_goto
+
+```lua
+["grid_cursor_goto", grid, row, col]
+```
+
+Set cursor position. Sent at most once per redraw batch.
+
+### grid_scroll
+
+```lua
+["grid_scroll", grid, top, bot, left, right, rows, cols]
+```
+
+Scroll a region of the grid. This is an optimization for "copy these screen cells".
+
+<Note>
+`cols` is always zero in current Nvim versions and reserved for future use.
+</Note>
+
+### default_colors_set
+
+```lua
+["default_colors_set", rgb_fg, rgb_bg, rgb_sp, cterm_fg, cterm_bg]
+```
+
+Set default foreground, background, and special colors. RGB values are always valid; cterm values are for 256-color terminals.
+
+### hl_attr_define
+
+```lua
+["hl_attr_define", id, rgb_attr, cterm_attr, info]
+```
+
+Define a highlight with the given ID. Attributes include:
+- `foreground`, `background`, `special`: Colors
+- `reverse`, `italic`, `bold`, `strikethrough`: Boolean flags
+- `underline`, `undercurl`, `underdouble`, `underdotted`, `underdashed`: Underline styles
+- `blend`: Blend level 0-100
+- `url`: Associated URL for hyperlinks
+
+<Warning>
+Nvim may reuse ID values if the internal table is full. Affected cells will be redrawn.
+</Warning>
+
+### hl_group_set
+
+```lua
+["hl_group_set", name, hl_id]
+```
+
+Builtin highlight group mapped to attribute ID. Useful for UIs rendering their own elements with consistent highlighting.
+
+## Multigrid Events
+
+Activated by `ext_multigrid` option. Provides per-window grids.
+
+### win_pos
+
+```lua
+["win_pos", grid, win, start_row, start_col, width, height]
+```
+
+Set window position and size in the global grid.
+
+### win_float_pos
+
+```lua
+["win_float_pos", grid, win, anchor, anchor_grid, anchor_row, 
+                   anchor_col, mouse_enabled, zindex, compindex, 
+                   screen_row, screen_col]
+```
+
+Display or reconfigure floating window. Two positioning options:
+1. Manual: Position relative to `anchor_grid` at `anchor_row`, `anchor_col`
+2. Automatic: Use `screen_row`, `screen_col` directly
+
+### win_viewport
+
+```lua
+["win_viewport", grid, win, topline, botline, curline, curcol, 
+                  line_count, scroll_delta]
+```
+
+<ResponseField name="topline" type="integer">
+  First buffer line displayed (0-based)
+</ResponseField>
+
+<ResponseField name="botline" type="integer">
+  Last buffer line displayed (0-based, exclusive)
+</ResponseField>
+
+<ResponseField name="curline" type="integer">
+  Cursor line in buffer (0-based)
+</ResponseField>
+
+<ResponseField name="curcol" type="integer">
+  Cursor column in buffer (0-based)
+</ResponseField>
+
+<ResponseField name="scroll_delta" type="integer">
+  Lines scrolled since last viewport event (for smooth scrolling)
+</ResponseField>
+
+Indicates buffer text range displayed in window.
+
+### win_hide / win_close
+
+```lua
+["win_hide", grid]
+["win_close", grid]
+```
+
+Temporarily hide or permanently close a window.
+
+## Popupmenu Events
+
+Activated by `ext_popupmenu` option.
+
+### popupmenu_show
+
+```lua
+["popupmenu_show", items, selected, row, col, grid]
+```
+
+<ResponseField name="items" type="array">
+  Array of `[word, kind, menu, info]` completion items
+</ResponseField>
+
+<ResponseField name="selected" type="integer">
+  Initially selected item (-1 for none)
+</ResponseField>
+
+<ResponseField name="row" type="integer">
+  Anchor row
+</ResponseField>
+
+<ResponseField name="col" type="integer">
+  Anchor column (or byte position if grid=-1)
+</ResponseField>
+
+<ResponseField name="grid" type="integer">
+  Grid for anchor (-1 for external cmdline)
+</ResponseField>
+
+### popupmenu_select
+
+```lua
+["popupmenu_select", selected]
+```
+
+Select item in popup menu (-1 for none).
+
+### popupmenu_hide
+
+```lua
+["popupmenu_hide"]
+```
+
+Hide the popup menu.
+
+## Message Events
+
+Activated by `ext_messages` option. Automatically enables `ext_linegrid` and `ext_cmdline`.
+
+### msg_show
+
+```lua
+["msg_show", kind, content, replace_last, history, append, msg_id]
+```
+
+<ResponseField name="kind" type="string">
+  Message type: "echo", "echomsg", "echoerr", "emsg", "wmsg", "confirm", etc.
+</ResponseField>
+
+<ResponseField name="content" type="array">
+  Array of `[attr_id, text, hl_id]` tuples building the message
+</ResponseField>
+
+<ResponseField name="replace_last" type="boolean">
+  Replace most recent message instead of displaying alongside
+</ResponseField>
+
+<ResponseField name="history" type="boolean">
+  Added to `:messages` history
+</ResponseField>
+
+<ResponseField name="msg_id" type="integer|string">
+  Unique identifier; messages with same ID replace each other
+</ResponseField>
+
+## Implementation Example
+
+Minimal UI attachment in Python:
+
+```python
+from pynvim import attach
+
+nvim = attach('socket', path='/tmp/nvim')
+nvim.ui_attach(80, 24, rgb=True, ext_linegrid=True)
+
+while True:
+    notification = nvim.next_message()
+    if notification[0] == 'notification' and notification[1] == 'redraw':
+        for event in notification[2]:
+            event_name = event[0]
+            for args in event[1:]:
+                handle_event(event_name, args)
+```
+
+## See Also
+
+- [Autocommand Events](/rpc-api/autocmd-events) - Buffer and window lifecycle events
+- [Extmarks API](/rpc-api/extmarks) - Buffer annotations and decorations
+- [UI Architecture Guide](https://neovim.io/doc/user/ui.html) - Complete UI protocol reference

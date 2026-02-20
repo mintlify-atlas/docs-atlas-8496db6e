@@ -1,0 +1,372 @@
+---
+title: vim.fs
+description: Filesystem operations and path manipulation utilities
+---
+
+## Overview
+
+`vim.fs` provides filesystem utilities for path manipulation, directory traversal, and file operations. These functions handle cross-platform path differences and provide safe, idiomatic ways to work with files and directories.
+
+## Path Manipulation
+
+### vim.fs.normalize()
+
+Normalize a path to a standard format.
+
+<ParamField path="path" type="string" required>
+  Path to normalize
+</ParamField>
+
+<ParamField path="opts" type="table">
+  Optional parameters:
+  - `expand_env` (boolean): Expand environment variables (default: `true`)
+  - `win` (boolean): Path is a Windows path (default: `true` on Windows)
+</ParamField>
+
+<ResponseField name="return" type="string">
+  Normalized path with:
+  - Tilde (~) expanded to home directory
+  - Environment variables expanded
+  - `.` and `..` components resolved
+  - Backslashes converted to forward slashes (Windows)
+</ResponseField>
+
+```lua Example
+-- Unix path normalization
+vim.fs.normalize("~/src/nvim/api/../tui/./tui.c")
+-- "/home/jdoe/src/nvim/tui/tui.c"
+
+-- Windows path normalization
+vim.fs.normalize([[C:\Users\jdoe]])
+-- "C:/Users/jdoe"
+
+-- Environment variable expansion
+vim.fs.normalize("$XDG_CONFIG_HOME/nvim/init.vim")
+-- "/Users/jdoe/.config/nvim/init.vim"
+```
+
+### vim.fs.dirname()
+
+Get the parent directory of a path.
+
+<ParamField path="file" type="string" required>
+  Path to get parent directory from
+</ParamField>
+
+<ResponseField name="return" type="string">
+  Parent directory of the given path
+</ResponseField>
+
+```lua Example
+vim.fs.dirname("/path/to/file.txt")
+-- "/path/to"
+
+vim.fs.dirname("/path/to/")
+-- "/path/to"
+```
+
+### vim.fs.basename()
+
+Get the basename (filename) of a path.
+
+<ParamField path="file" type="string" required>
+  Path to get basename from
+</ParamField>
+
+<ResponseField name="return" type="string">
+  Basename of the given path
+</ResponseField>
+
+```lua Example
+vim.fs.basename("/path/to/file.txt")
+-- "file.txt"
+
+vim.fs.basename("/path/to/dir/")
+-- ""
+```
+
+### vim.fs.joinpath()
+
+Concatenate path segments.
+
+<ParamField path="..." type="string" required>
+  Path segments to concatenate
+</ParamField>
+
+<ResponseField name="return" type="string">
+  Joined path with normalized slashes
+</ResponseField>
+
+```lua Example
+vim.fs.joinpath("/home", "user", "config", "init.lua")
+-- "/home/user/config/init.lua"
+
+-- Handles redundant slashes
+vim.fs.joinpath("foo/", "/bar")
+-- "foo/bar"
+```
+
+### vim.fs.abspath()
+
+Convert a path to absolute.
+
+<ParamField path="path" type="string" required>
+  Path to convert to absolute
+</ParamField>
+
+<ResponseField name="return" type="string">
+  Absolute path (expands `~`, converts `\` to `/`)
+</ResponseField>
+
+```lua Example
+vim.fs.abspath("./file.txt")
+-- "/home/user/current/dir/file.txt"
+
+vim.fs.abspath("~/config")
+-- "/home/user/config"
+```
+
+### vim.fs.relpath()
+
+Get relative path from base to target.
+
+<ParamField path="base" type="string" required>
+  Base directory path
+</ParamField>
+
+<ParamField path="target" type="string" required>
+  Target path
+</ParamField>
+
+<ResponseField name="return" type="string | nil">
+  Relative path, or `nil` if base is not an ancestor of target
+</ResponseField>
+
+```lua Example
+vim.fs.relpath('/var', '/var/lib')
+-- 'lib'
+
+vim.fs.relpath('/var', '/usr/bin')
+-- nil
+```
+
+## Directory Traversal
+
+### vim.fs.parents()
+
+Iterate over parent directories.
+
+<ParamField path="start" type="string" required>
+  Starting path
+</ParamField>
+
+<ResponseField name="return" type="function">
+  Iterator function that yields parent directories
+</ResponseField>
+
+```lua Example: Find git repository root
+local root_dir
+for dir in vim.fs.parents(vim.api.nvim_buf_get_name(0)) do
+  if vim.fn.isdirectory(dir .. '/.git') == 1 then
+    root_dir = dir
+    break
+  end
+end
+
+if root_dir then
+  print('Found git repository at', root_dir)
+end
+```
+
+### vim.fs.dir()
+
+Iterate over directory contents.
+
+<ParamField path="path" type="string" required>
+  Directory to iterate over
+</ParamField>
+
+<ParamField path="opts" type="table">
+  Optional parameters:
+  - `depth` (integer): How deep to traverse (default: 1)
+  - `skip` (function): Predicate to control traversal
+  - `follow` (boolean): Follow symbolic links (default: false)
+</ParamField>
+
+<ResponseField name="return" type="function">
+  Iterator yielding (name, type) pairs where type is one of:
+  "file", "directory", "link", "fifo", "socket", "char", "block", "unknown"
+</ResponseField>
+
+```lua Shallow iteration
+for name, type in vim.fs.dir("/path/to/dir") do
+  print(name, type)
+end
+```
+
+```lua Deep recursive iteration
+for name, type in vim.fs.dir("/path/to/dir", { depth = math.huge }) do
+  if type == "file" then
+    print("Found file:", name)
+  end
+end
+```
+
+### vim.fs.find()
+
+Find files or directories.
+
+<ParamField path="names" type="string | string[] | function" required>
+  Items to find:
+  - String: single filename
+  - Array: multiple filenames
+  - Function: custom predicate `function(name, path): boolean`
+</ParamField>
+
+<ParamField path="opts" type="table">
+  - `path` (string): Starting directory (default: current directory)
+  - `upward` (boolean): Search upward through parents (default: false)
+  - `stop` (string): Stop at this directory
+  - `type` (string): Filter by type ("file", "directory", etc.)
+  - `limit` (number): Maximum matches (default: 1)
+  - `follow` (boolean): Follow symbolic links (default: false)
+</ParamField>
+
+<ResponseField name="return" type="table">
+  Array of normalized paths
+</ResponseField>
+
+<CodeGroup>
+```lua Find test directories
+local dirs = vim.fs.find(
+  { 'test', 'tst', 'testdir' },
+  { limit = math.huge, type = 'directory', path = './runtime/' }
+)
+```
+
+```lua Custom predicate
+local files = vim.fs.find(function(name, path)
+  return name:match('.*%.[ch]pp$') and path:match('[/\\]lib$')
+end, { limit = math.huge, type = 'file' })
+```
+
+```lua Search upward
+-- Find package.json in parent directories
+local pkg = vim.fs.find('package.json', { upward = true })
+```
+</CodeGroup>
+
+### vim.fs.root()
+
+Find project root directory.
+
+<ParamField path="source" type="integer | string" required>
+  Buffer number (0 for current) or file path to start search from
+</ParamField>
+
+<ParamField path="marker" type="string | string[] | function | table" required>
+  Root markers:
+  - String: single filename (e.g., `.git`)
+  - Array: multiple markers, first wins
+  - Nested arrays: equal priority markers `{{ 'a', 'b' }, 'c' }`
+  - Function: custom predicate
+</ParamField>
+
+<ResponseField name="return" type="string | nil">
+  Absolute path to root directory, or nil if not found
+</ResponseField>
+
+<CodeGroup>
+```lua Find git root
+local root = vim.fs.root(0, '.git')
+```
+
+```lua Python project root
+local root = vim.fs.root(
+  vim.fs.joinpath(vim.env.PWD, 'main.py'),
+  {'pyproject.toml', 'setup.py'}
+)
+```
+
+```lua Custom predicate
+local root = vim.fs.root(0, function(name, path)
+  return name:match('%.csproj$') ~= nil
+end)
+```
+
+```lua Priority-based search
+-- Find stylua.toml or .luarc.json first, then .git
+local root = vim.fs.root(0, { { 'stylua.toml', '.luarc.json' }, '.git' })
+```
+</CodeGroup>
+
+## File Operations
+
+### vim.fs.rm()
+
+Remove a file or directory.
+
+<ParamField path="path" type="string" required>
+  Path to remove
+</ParamField>
+
+<ParamField path="opts" type="table">
+  - `recursive` (boolean): Remove directory contents recursively
+  - `force` (boolean): Ignore nonexistent files
+</ParamField>
+
+```lua Example
+-- Remove a file
+vim.fs.rm('/path/to/file.txt')
+
+-- Remove directory recursively
+vim.fs.rm('/path/to/dir', { recursive = true })
+
+-- Remove symlink (without touching origin)
+vim.fs.rm('symlink-dir')
+
+-- Remove origin by resolving first
+vim.fs.rm(vim.uv.fs_realpath('symlink-dir'), { recursive = true })
+```
+
+<Note>
+**Note:** `vim.fs.rm()` removes symlinks without touching the origin. To remove the origin, resolve it explicitly with `vim.uv.fs_realpath()`.
+</Note>
+
+## Deprecated Functions
+
+### vim.fs.exists()
+
+<Warning>
+**Deprecated:** Use `vim.uv.fs_stat()` instead.
+</Warning>
+
+```lua Check if file exists
+if vim.uv.fs_stat(file) then
+  vim.print('file exists')
+end
+```
+
+### vim.fs.read()
+
+<Warning>
+**Deprecated:** Use `readblob()` instead.
+</Warning>
+
+```lua Read file contents
+vim.print(vim.fn.readblob('.git/config'))
+```
+
+## Platform Differences
+
+The `vim.fs` module handles platform differences automatically:
+
+- **Windows**: Backslashes are converted to forward slashes
+- **Path separators**: Normalized to `/` on all platforms
+- **Drive letters**: Properly handled on Windows (e.g., `C:`)
+- **UNC paths**: Supported on Windows (e.g., `//server/share`)
+
+## See Also
+
+- [vim.uv (libUV)](/lua-api/vim-uv) - Low-level filesystem operations
+- [vim.loop](/lua-api/vim-loop) - Event loop and async I/O

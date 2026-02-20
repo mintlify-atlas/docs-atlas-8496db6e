@@ -1,122 +1,273 @@
 {
   "$schema": "https://mintlify.com/docs.json",
-  "theme": "mint",
-  "name": "Mint Starter Kit",
+  "name": "Neovim",
+  "theme": "aspen",
   "colors": {
-    "primary": "#16A34A",
-    "light": "#07C983",
-    "dark": "#15803D"
+    "primary": "#57A143",
+    "light": "#81C784",
+    "dark": "#2E7D32"
   },
-  "favicon": "/favicon.svg",
+  "navbar": {
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/neovim/neovim"
+    }
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/neovim/neovim"
+    }
+  },
   "navigation": {
     "tabs": [
       {
-        "tab": "Guides",
+        "tab": "Documentation",
         "groups": [
           {
-            "group": "Getting started",
+            "group": "Getting Started",
             "pages": [
-              "index",
+              "introduction",
+              "installation",
               "quickstart",
-              "development"
+              "transitioning-from-vim"
             ]
           },
           {
-            "group": "Customization",
+            "group": "User Guide",
             "pages": [
-              "essentials/settings",
-              "essentials/navigation"
+              "user-guide/basic-editing",
+              "user-guide/modes",
+              "user-guide/navigation",
+              "user-guide/buffers-windows-tabs",
+              "user-guide/command-line",
+              "user-guide/search-replace",
+              "user-guide/marks-jumps"
             ]
           },
           {
-            "group": "Writing content",
+            "group": "Configuration",
             "pages": [
-              "essentials/markdown",
-              "essentials/code",
-              "essentials/images",
-              "essentials/reusable-snippets"
+              "configuration/init-lua",
+              "configuration/options",
+              "configuration/keymaps",
+              "configuration/autocommands",
+              "configuration/user-commands",
+              "configuration/filetype"
             ]
           },
           {
-            "group": "AI tools",
+            "group": "Features",
             "pages": [
-              "ai-tools/cursor",
-              "ai-tools/claude-code",
-              "ai-tools/windsurf"
+              "features/terminal-emulator",
+              "features/text-objects",
+              "features/folding",
+              "features/spell-checking",
+              "features/diff-mode",
+              "features/sessions"
+            ]
+          },
+          {
+            "group": "Plugin Development",
+            "pages": [
+              "plugins/overview",
+              "plugins/lua-guide",
+              "plugins/vimscript",
+              "plugins/remote-plugins",
+              "plugins/plugin-architecture"
             ]
           }
         ]
       },
       {
-        "tab": "API reference",
+        "tab": "Lua API",
         "groups": [
           {
-            "group": "API documentation",
+            "group": "Overview",
             "pages": [
-              "api-reference/introduction"
+              "lua-api/introduction",
+              "lua-api/vim-namespace"
             ]
           },
           {
-            "group": "Endpoint examples",
+            "group": "Core Modules",
             "pages": [
-              "api-reference/endpoint/get",
-              "api-reference/endpoint/create",
-              "api-reference/endpoint/delete",
-              "api-reference/endpoint/webhook"
+              "lua-api/vim",
+              "lua-api/vim-api",
+              "lua-api/vim-fn",
+              "lua-api/vim-opt"
+            ]
+          },
+          {
+            "group": "Editor Functions",
+            "pages": [
+              "lua-api/vim-ui",
+              "lua-api/vim-keymap",
+              "lua-api/vim-diagnostic",
+              "lua-api/vim-highlight"
+            ]
+          },
+          {
+            "group": "Language Support",
+            "pages": [
+              "lua-api/vim-lsp",
+              "lua-api/vim-treesitter",
+              "lua-api/vim-snippet"
+            ]
+          },
+          {
+            "group": "Utilities",
+            "pages": [
+              "lua-api/vim-fs",
+              "lua-api/vim-iter",
+              "lua-api/vim-inspect",
+              "lua-api/vim-secure"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "RPC API",
+        "groups": [
+          {
+            "group": "Introduction",
+            "pages": [
+              "rpc-api/overview",
+              "rpc-api/connecting",
+              "rpc-api/msgpack-rpc"
+            ]
+          },
+          {
+            "group": "API Functions",
+            "pages": [
+              "rpc-api/vim-functions",
+              "rpc-api/buffer-functions",
+              "rpc-api/window-functions",
+              "rpc-api/tabpage-functions"
+            ]
+          },
+          {
+            "group": "Advanced",
+            "pages": [
+              "rpc-api/ui-events",
+              "rpc-api/autocmd-events",
+              "rpc-api/extmarks",
+              "rpc-api/decorations"
+            ]
+          },
+          {
+            "group": "Client Development",
+            "pages": [
+              "rpc-api/client-libraries",
+              "rpc-api/ui-architecture",
+              "rpc-api/channels"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "LSP",
+        "groups": [
+          {
+            "group": "Getting Started",
+            "pages": [
+              "lsp/introduction",
+              "lsp/quickstart",
+              "lsp/configuration"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "lsp/client",
+              "lsp/handlers",
+              "lsp/capabilities",
+              "lsp/protocol"
+            ]
+          },
+          {
+            "group": "Features",
+            "pages": [
+              "lsp/completion",
+              "lsp/diagnostics",
+              "lsp/code-actions",
+              "lsp/formatting",
+              "lsp/inlay-hints",
+              "lsp/semantic-tokens"
+            ]
+          },
+          {
+            "group": "Advanced",
+            "pages": [
+              "lsp/custom-servers",
+              "lsp/progress",
+              "lsp/codelens"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Treesitter",
+        "groups": [
+          {
+            "group": "Introduction",
+            "pages": [
+              "treesitter/overview",
+              "treesitter/installation",
+              "treesitter/quickstart"
+            ]
+          },
+          {
+            "group": "Usage",
+            "pages": [
+              "treesitter/highlighting",
+              "treesitter/queries",
+              "treesitter/parsers",
+              "treesitter/injections"
+            ]
+          },
+          {
+            "group": "Advanced",
+            "pages": [
+              "treesitter/api",
+              "treesitter/custom-queries",
+              "treesitter/folds",
+              "treesitter/textobjects"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Development",
+        "groups": [
+          {
+            "group": "Contributing",
+            "pages": [
+              "development/contributing",
+              "development/architecture",
+              "development/building",
+              "development/testing"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "development/code-style",
+              "development/lua-style",
+              "development/documentation",
+              "development/debugging"
+            ]
+          },
+          {
+            "group": "Internals",
+            "pages": [
+              "development/event-loop",
+              "development/ui-protocol",
+              "development/job-control",
+              "development/async-programming"
             ]
           }
         ]
       }
-    ],
-    "global": {
-      "anchors": [
-        {
-          "anchor": "Documentation",
-          "href": "https://mintlify.com/docs",
-          "icon": "book-open-cover"
-        },
-        {
-          "anchor": "Blog",
-          "href": "https://mintlify.com/blog",
-          "icon": "newspaper"
-        }
-      ]
-    }
-  },
-  "logo": {
-    "light": "/logo/light.svg",
-    "dark": "/logo/dark.svg"
-  },
-  "navbar": {
-    "links": [
-      {
-        "label": "Support",
-        "href": "mailto:hi@mintlify.com"
-      }
-    ],
-    "primary": {
-      "type": "button",
-      "label": "Dashboard",
-      "href": "https://dashboard.mintlify.com"
-    }
-  },
-  "contextual": {
-    "options": [
-     "copy",
-     "view",
-     "chatgpt",
-     "claude",
-     "perplexity",
-     "mcp",
-     "cursor",
-     "vscode"
-   ]
-  },
-  "footer": {
-    "socials": {
-      "x": "https://x.com/mintlify",
-      "github": "https://github.com/mintlify",
-      "linkedin": "https://linkedin.com/company/mintlify"
-    }
+    ]
   }
 }

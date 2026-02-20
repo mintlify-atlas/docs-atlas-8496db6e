@@ -1,0 +1,450 @@
+---
+title: 'Window API Functions'
+description: 'Window operations with nvim_win_* functions'
+---
+
+# Window API Functions
+
+Window functions operate on Neovim windows. They are prefixed with `nvim_win_*`.
+
+## Window Information
+
+### nvim_win_get_buf()
+
+Gets the current buffer in a window.
+
+<ParamField path="window" type="integer" required>
+  Window handle, or 0 for current window
+</ParamField>
+
+<ResponseField name="return" type="integer">
+  Buffer handle
+</ResponseField>
+
+<CodeGroup>
+```lua Lua
+local buf = vim.api.nvim_win_get_buf(0)
+print('Current buffer: ' .. buf)
+```
+
+```python Python
+buf = nvim.win_get_buf(0)
+print(f'Current buffer: {buf}')
+```
+</CodeGroup>
+
+### nvim_win_set_buf()
+
+Sets the current buffer in a window, without side effects.
+
+<ParamField path="window" type="integer" required>
+  Window handle, or 0 for current window
+</ParamField>
+
+<ParamField path="buffer" type="integer" required>
+  Buffer handle
+</ParamField>
+
+<CodeGroup>
+```lua Lua
+vim.api.nvim_win_set_buf(0, bufnr)
+```
+
+```python Python
+nvim.win_set_buf(0, bufnr)
+```
+</CodeGroup>
+
+### nvim_win_is_valid()
+
+Checks if a window is valid.
+
+<ParamField path="window" type="integer" required>
+  Window handle
+</ParamField>
+
+<ResponseField name="return" type="boolean">
+  true if the window is valid
+</ResponseField>
+
+### nvim_win_get_number()
+
+Gets the window number.
+
+<ParamField path="window" type="integer" required>
+  Window handle, or 0 for current window
+</ParamField>
+
+<ResponseField name="return" type="integer">
+  Window number
+</ResponseField>
+
+### nvim_win_get_tabpage()
+
+Gets the window tabpage.
+
+<ParamField path="window" type="integer" required>
+  Window handle, or 0 for current window
+</ParamField>
+
+<ResponseField name="return" type="integer">
+  Tabpage that contains the window
+</ResponseField>
+
+## Cursor Operations
+
+### nvim_win_get_cursor()
+
+Gets the (1,0)-indexed, buffer-relative cursor position for a given window. Different windows showing the same buffer have independent cursor positions.
+
+<ParamField path="window" type="integer" required>
+  Window handle, or 0 for current window
+</ParamField>
+
+<ResponseField name="return" type="integer[]">
+  (row, col) tuple
+</ResponseField>
+
+<CodeGroup>
+```lua Lua
+local cursor = vim.api.nvim_win_get_cursor(0)
+local row, col = cursor[1], cursor[2]
+print('Cursor at row ' .. row .. ', col ' .. col)
+```
+
+```python Python
+cursor = nvim.win_get_cursor(0)
+row, col = cursor[0], cursor[1]
+print(f'Cursor at row {row}, col {col}')
+```
+
+```vim VimScript
+let cursor = nvim_win_get_cursor(0)
+echo 'Row: ' . cursor[0] . ' Col: ' . cursor[1]
+```
+</CodeGroup>
+
+### nvim_win_set_cursor()
+
+Sets the (1,0)-indexed cursor position in the window. This scrolls the window even if it is not the current one.
+
+<ParamField path="window" type="integer" required>
+  Window handle, or 0 for current window
+</ParamField>
+
+<ParamField path="pos" type="integer[]" required>
+  (row, col) tuple representing the new position
+</ParamField>
+
+<CodeGroup>
+```lua Lua
+-- Move cursor to line 10, column 5
+vim.api.nvim_win_set_cursor(0, {10, 5})
+
+-- Move to beginning of buffer
+vim.api.nvim_win_set_cursor(0, {1, 0})
+```
+
+```python Python
+# Move cursor to line 10, column 5
+nvim.win_set_cursor(0, [10, 5])
+```
+
+```vim VimScript
+" Move cursor to line 10, column 5
+call nvim_win_set_cursor(0, [10, 5])
+```
+</CodeGroup>
+
+## Window Dimensions
+
+### nvim_win_get_height()
+
+Gets the window height.
+
+<ParamField path="window" type="integer" required>
+  Window handle, or 0 for current window
+</ParamField>
+
+<ResponseField name="return" type="integer">
+  Height as a count of rows
+</ResponseField>
+
+### nvim_win_set_height()
+
+Sets the window height.
+
+<ParamField path="window" type="integer" required>
+  Window handle, or 0 for current window
+</ParamField>
+
+<ParamField path="height" type="integer" required>
+  Height as a count of rows
+</ParamField>
+
+<CodeGroup>
+```lua Lua
+vim.api.nvim_win_set_height(0, 20)
+```
+
+```python Python
+nvim.win_set_height(0, 20)
+```
+</CodeGroup>
+
+### nvim_win_get_width()
+
+Gets the window width.
+
+<ParamField path="window" type="integer" required>
+  Window handle, or 0 for current window
+</ParamField>
+
+<ResponseField name="return" type="integer">
+  Width as a count of columns
+</ResponseField>
+
+### nvim_win_set_width()
+
+Sets the window width. This will only succeed if the screen is split vertically.
+
+<ParamField path="window" type="integer" required>
+  Window handle, or 0 for current window
+</ParamField>
+
+<ParamField path="width" type="integer" required>
+  Width as a count of columns
+</ParamField>
+
+<CodeGroup>
+```lua Lua
+vim.api.nvim_win_set_width(0, 80)
+```
+
+```python Python
+nvim.win_set_width(0, 80)
+```
+</CodeGroup>
+
+### nvim_win_get_position()
+
+Gets the window position in display cells. First position is zero.
+
+<ParamField path="window" type="integer" required>
+  Window handle, or 0 for current window
+</ParamField>
+
+<ResponseField name="return" type="integer[]">
+  (row, col) tuple with the window position
+</ResponseField>
+
+<CodeGroup>
+```lua Lua
+local pos = vim.api.nvim_win_get_position(0)
+print('Window at row ' .. pos[1] .. ', col ' .. pos[2])
+```
+
+```python Python
+pos = nvim.win_get_position(0)
+print(f'Window at row {pos[0]}, col {pos[1]}')
+```
+</CodeGroup>
+
+## Window Variables
+
+### nvim_win_get_var()
+
+Gets a window-scoped (w:) variable.
+
+<ParamField path="window" type="integer" required>
+  Window handle, or 0 for current window
+</ParamField>
+
+<ParamField path="name" type="string" required>
+  Variable name
+</ParamField>
+
+<ResponseField name="return" type="any">
+  Variable value
+</ResponseField>
+
+### nvim_win_set_var()
+
+Sets a window-scoped (w:) variable.
+
+<ParamField path="window" type="integer" required>
+  Window handle, or 0 for current window
+</ParamField>
+
+<ParamField path="name" type="string" required>
+  Variable name
+</ParamField>
+
+<ParamField path="value" type="any" required>
+  Variable value
+</ParamField>
+
+### nvim_win_del_var()
+
+Removes a window-scoped (w:) variable.
+
+<ParamField path="window" type="integer" required>
+  Window handle, or 0 for current window
+</ParamField>
+
+<ParamField path="name" type="string" required>
+  Variable name
+</ParamField>
+
+## Window Management
+
+### nvim_win_close()
+
+Closes the window (like `:close` with a window ID).
+
+<ParamField path="window" type="integer" required>
+  Window handle, or 0 for current window
+</ParamField>
+
+<ParamField path="force" type="boolean" required>
+  Behave like `:close!`. The last window of a buffer with unwritten changes can be closed. The buffer will become hidden.
+</ParamField>
+
+<CodeGroup>
+```lua Lua
+-- Close window
+vim.api.nvim_win_close(win_id, false)
+
+-- Force close window
+vim.api.nvim_win_close(win_id, true)
+```
+
+```python Python
+# Close window
+nvim.win_close(win_id, False)
+
+# Force close
+nvim.win_close(win_id, True)
+```
+</CodeGroup>
+
+### nvim_win_hide()
+
+Closes the window and hide the buffer it contains (like `:hide` with a window ID).
+
+<ParamField path="window" type="integer" required>
+  Window handle, or 0 for current window
+</ParamField>
+
+<CodeGroup>
+```lua Lua
+vim.api.nvim_win_hide(win_id)
+```
+
+```python Python
+nvim.win_hide(win_id)
+```
+</CodeGroup>
+
+### nvim_win_call()
+
+Calls a function with window as temporary current window.
+
+<ParamField path="window" type="integer" required>
+  Window handle, or 0 for current window
+</ParamField>
+
+<ParamField path="fun" type="function" required>
+  Function to call inside the window (Lua only)
+</ParamField>
+
+<ResponseField name="return" type="any">
+  Return value of function
+</ResponseField>
+
+<CodeGroup>
+```lua Lua
+local result = vim.api.nvim_win_call(win_id, function()
+  -- Operations here use win_id as current window
+  return vim.fn.line('.')
+end)
+```
+</CodeGroup>
+
+## Window Highlights
+
+### nvim_win_set_hl_ns()
+
+Set highlight namespace for a window. This will use highlights defined with `nvim_set_hl()` for this namespace, but fall back to global highlights when missing.
+
+<ParamField path="window" type="integer" required>
+  Window handle
+</ParamField>
+
+<ParamField path="ns_id" type="integer" required>
+  The namespace to use
+</ParamField>
+
+<CodeGroup>
+```lua Lua
+local ns_id = vim.api.nvim_create_namespace('my_namespace')
+vim.api.nvim_win_set_hl_ns(0, ns_id)
+```
+
+```python Python
+ns_id = nvim.create_namespace('my_namespace')
+nvim.win_set_hl_ns(0, ns_id)
+```
+</CodeGroup>
+
+## Window Text Height
+
+### nvim_win_text_height()
+
+Computes the number of screen lines occupied by a range of text in a given window. Works for off-screen text and takes folds into account.
+
+<ParamField path="window" type="integer" required>
+  Window handle, or 0 for current window
+</ParamField>
+
+<ParamField path="opts" type="table" required>
+  Optional parameters:
+  - `start_row`: Starting line index (0-based inclusive)
+  - `end_row`: Ending line index (0-based inclusive)
+  - `start_vcol`: Starting virtual column
+  - `end_vcol`: Ending virtual column
+  - `max_height`: Don't add height beyond this
+</ParamField>
+
+<ResponseField name="return" type="table">
+  Dictionary with keys:
+  - `all`: Total number of screen lines
+  - `fill`: Number of filler/virtual lines
+  - `end_row`: Row where height was reached
+  - `end_vcol`: Virtual column where height was reached
+</ResponseField>
+
+<CodeGroup>
+```lua Lua
+local info = vim.api.nvim_win_text_height(0, {
+  start_row = 0,
+  end_row = 10
+})
+print('Lines: ' .. info.all)
+print('Fill: ' .. info.fill)
+```
+
+```python Python
+info = nvim.win_text_height(0, {
+  'start_row': 0,
+  'end_row': 10
+})
+print(f"Lines: {info['all']}")
+```
+</CodeGroup>
+
+## See Also
+
+- [Core API Functions](/rpc-api/vim-functions) - Global operations
+- [Buffer Functions](/rpc-api/buffer-functions) - Buffer-specific operations
+- [Tabpage Functions](/rpc-api/tabpage-functions) - Tabpage-specific operations

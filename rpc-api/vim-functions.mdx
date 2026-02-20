@@ -1,0 +1,442 @@
+---
+title: 'Core API Functions'
+description: 'Core nvim_* functions for global editor operations'
+---
+
+# Core API Functions
+
+Core `nvim_*` functions provide global operations for the Neovim editor, including input handling, buffer/window/tabpage management, variables, and more.
+
+## Input and Execution
+
+### nvim_feedkeys()
+
+Sends input-keys to Nvim, subject to various quirks controlled by mode flags. This is a blocking call.
+
+<ParamField path="keys" type="string" required>
+  Keys to be typed
+</ParamField>
+
+<ParamField path="mode" type="string" required>
+  Behavior flags (see `:h feedkeys()`)
+  - `'n'`: No remapping
+  - `'m'`: Remapping allowed
+  - `'t'`: Handle keys as if typed
+  - `'i'`: Insert at start of typebuf
+  - `'x'`: Execute keys immediately
+</ParamField>
+
+<ParamField path="escape_ks" type="boolean" required>
+  If true, escape K_SPECIAL bytes in keys. Should be false if you already used `nvim_replace_termcodes()`
+</ParamField>
+
+<CodeGroup>
+```lua Lua
+vim.api.nvim_feedkeys('iHello', 'n', false)
+
+-- With termcodes
+local key = vim.api.nvim_replace_termcodes('<C-o>', true, false, true)
+vim.api.nvim_feedkeys(key, 'n', false)
+```
+
+```python Python
+nvim.feedkeys('iHello', 'n', False)
+
+# With termcodes
+key = nvim.replace_termcodes('<C-o>', True, False, True)
+nvim.feedkeys(key, 'n', False)
+```
+
+```vim VimScript
+call nvim_feedkeys('iHello', 'n', v:false)
+
+" With termcodes
+let key = nvim_replace_termcodes('<C-o>', v:true, v:false, v:true)
+call nvim_feedkeys(key, 'n', v:false)
+```
+</CodeGroup>
+
+### nvim_input()
+
+Queues raw user-input. Unlike `nvim_feedkeys()`, this uses a low-level input buffer and is non-blocking.
+
+<ParamField path="keys" type="string" required>
+  Keys to be typed
+</ParamField>
+
+<ResponseField name="return" type="integer">
+  Number of bytes actually written
+</ResponseField>
+
+<CodeGroup>
+```lua Lua
+local bytes = vim.api.nvim_input('ihello<Esc>')
+print('Wrote ' .. bytes .. ' bytes')
+```
+
+```python Python
+bytes_written = nvim.input('ihello<Esc>')
+print(f'Wrote {bytes_written} bytes')
+```
+</CodeGroup>
+
+### nvim_exec_lua()
+
+Executes Lua code. Arguments are available as `...` inside the chunk.
+
+<ParamField path="code" type="string" required>
+  Lua code to execute
+</ParamField>
+
+<ParamField path="args" type="array" required>
+  Arguments to the Lua code
+</ParamField>
+
+<ResponseField name="return" type="any">
+  Value returned by the Lua code (if any), or NIL
+</ResponseField>
+
+<CodeGroup>
+```lua Lua
+local result = vim.api.nvim_exec_lua([[
+  local a, b = ...
+  return a + b
+]], {5, 10})
+print(result)  -- 15
+```
+
+```python Python
+result = nvim.exec_lua("""
+  local a, b = ...
+  return a + b
+""", [5, 10])
+print(result)  # 15
+```
+</CodeGroup>
+
+## Buffer Management
+
+### nvim_list_bufs()
+
+Gets the current list of buffers. Includes unlisted (unloaded/deleted) buffers.
+
+<ResponseField name="return" type="integer[]">
+  List of buffer handles (buffer numbers)
+</ResponseField>
+
+<CodeGroup>
+```lua Lua
+local buffers = vim.api.nvim_list_bufs()
+for _, buf in ipairs(buffers) do
+  print('Buffer: ' .. buf)
+end
+```
+
+```python Python
+buffers = nvim.list_bufs()
+for buf in buffers:
+    print(f'Buffer: {buf}')
+```
+</CodeGroup>
+
+### nvim_get_current_buf()
+
+Gets the current buffer.
+
+<ResponseField name="return" type="integer">
+  Buffer handle
+</ResponseField>
+
+### nvim_set_current_buf()
+
+Sets the current window's buffer.
+
+<ParamField path="buffer" type="integer" required>
+  Buffer handle
+</ParamField>
+
+### nvim_create_buf()
+
+Creates a new, empty, unnamed buffer.
+
+<ParamField path="listed" type="boolean" required>
+  Sets 'buflisted'
+</ParamField>
+
+<ParamField path="scratch" type="boolean" required>
+  Creates a scratch buffer (always 'nomodified')
+</ParamField>
+
+<ResponseField name="return" type="integer">
+  Buffer handle, or 0 on error
+</ResponseField>
+
+<CodeGroup>
+```lua Lua
+-- Create a listed buffer
+local buf = vim.api.nvim_create_buf(true, false)
+
+-- Create a scratch buffer
+local scratch = vim.api.nvim_create_buf(false, true)
+```
+
+```python Python
+# Create a listed buffer
+buf = nvim.create_buf(True, False)
+
+# Create a scratch buffer
+scratch = nvim.create_buf(False, True)
+```
+</CodeGroup>
+
+## Window Management
+
+### nvim_list_wins()
+
+Gets the current list of all window IDs in all tabpages.
+
+<ResponseField name="return" type="integer[]">
+  List of window handles
+</ResponseField>
+
+### nvim_get_current_win()
+
+Gets the current window.
+
+<ResponseField name="return" type="integer">
+  Window handle
+</ResponseField>
+
+### nvim_set_current_win()
+
+Navigates to the given window (and tabpage, implicitly).
+
+<ParamField path="window" type="integer" required>
+  Window handle
+</ParamField>
+
+## Tabpage Management
+
+### nvim_list_tabpages()
+
+Gets the current list of tabpage IDs.
+
+<ResponseField name="return" type="integer[]">
+  List of tabpage handles
+</ResponseField>
+
+### nvim_get_current_tabpage()
+
+Gets the current tabpage.
+
+<ResponseField name="return" type="integer">
+  Tabpage handle
+</ResponseField>
+
+### nvim_set_current_tabpage()
+
+Sets the current tabpage.
+
+<ParamField path="tabpage" type="integer" required>
+  Tabpage handle
+</ParamField>
+
+## Variables
+
+### nvim_get_var()
+
+Gets a global (g:) variable.
+
+<ParamField path="name" type="string" required>
+  Variable name
+</ParamField>
+
+<ResponseField name="return" type="any">
+  Variable value
+</ResponseField>
+
+### nvim_set_var()
+
+Sets a global (g:) variable.
+
+<ParamField path="name" type="string" required>
+  Variable name
+</ParamField>
+
+<ParamField path="value" type="any" required>
+  Variable value
+</ParamField>
+
+### nvim_del_var()
+
+Removes a global (g:) variable.
+
+<ParamField path="name" type="string" required>
+  Variable name
+</ParamField>
+
+### nvim_get_vvar()
+
+Gets a v: variable.
+
+<ParamField path="name" type="string" required>
+  Variable name
+</ParamField>
+
+<ResponseField name="return" type="any">
+  Variable value
+</ResponseField>
+
+## Current Line Operations
+
+### nvim_get_current_line()
+
+Gets the current line.
+
+<ResponseField name="return" type="string">
+  Current line string
+</ResponseField>
+
+### nvim_set_current_line()
+
+Sets the text on the current line.
+
+<ParamField path="line" type="string" required>
+  Line contents
+</ParamField>
+
+### nvim_del_current_line()
+
+Deletes the current line.
+
+## Highlights
+
+### nvim_get_hl_id_by_name()
+
+Gets a highlight group by name. Similar to `hlID()`, but allocates a new ID if not present.
+
+<ParamField path="name" type="string" required>
+  Highlight group name
+</ParamField>
+
+<ResponseField name="return" type="integer">
+  Highlight group ID
+</ResponseField>
+
+### nvim_set_hl()
+
+Sets a highlight group.
+
+<ParamField path="ns_id" type="integer" required>
+  Namespace id (use 0 for global)
+</ParamField>
+
+<ParamField path="name" type="string" required>
+  Highlight group name (e.g., "ErrorMsg")
+</ParamField>
+
+<ParamField path="val" type="table" required>
+  Highlight definition map with keys:
+  - `fg`: foreground color
+  - `bg`: background color
+  - `bold`: boolean
+  - `italic`: boolean
+  - `underline`: boolean
+  - `link`: name of another group to link to
+</ParamField>
+
+<CodeGroup>
+```lua Lua
+-- Set a highlight group
+vim.api.nvim_set_hl(0, 'MyHighlight', {
+  fg = '#ff0000',
+  bg = '#000000',
+  bold = true
+})
+
+-- Link to another group
+vim.api.nvim_set_hl(0, 'MyHighlight2', {
+  link = 'ErrorMsg'
+})
+```
+
+```python Python
+# Set a highlight group
+nvim.set_hl(0, 'MyHighlight', {
+  'fg': '#ff0000',
+  'bg': '#000000',
+  'bold': True
+})
+```
+</CodeGroup>
+
+### nvim_get_hl()
+
+Gets all or specific highlight groups in a namespace.
+
+<ParamField path="ns_id" type="integer" required>
+  Namespace id (use 0 for global)
+</ParamField>
+
+<ParamField path="opts" type="table" required>
+  Options:
+  - `name`: Get by name
+  - `id`: Get by id
+  - `link`: Show linked group name
+</ParamField>
+
+<ResponseField name="return" type="table">
+  Highlight definition map
+</ResponseField>
+
+## Utility Functions
+
+### nvim_get_mode()
+
+Gets the current mode.
+
+<ResponseField name="return" type="table">
+  Dictionary with keys:
+  - `mode`: Mode short-name string
+  - `blocking`: Boolean, true if waiting for input
+</ResponseField>
+
+<CodeGroup>
+```lua Lua
+local mode = vim.api.nvim_get_mode()
+print('Mode: ' .. mode.mode)
+print('Blocking: ' .. tostring(mode.blocking))
+```
+
+```python Python
+mode = nvim.get_mode()
+print(f"Mode: {mode['mode']}")
+print(f"Blocking: {mode['blocking']}")
+```
+</CodeGroup>
+
+### nvim_strwidth()
+
+Calculates the number of display cells occupied by text.
+
+<ParamField path="text" type="string" required>
+  Some text
+</ParamField>
+
+<ResponseField name="return" type="integer">
+  Number of cells
+</ResponseField>
+
+### nvim_get_api_info()
+
+Returns a 2-tuple with current channel id and API metadata.
+
+<ResponseField name="return" type="array">
+  Array `[{channel-id}, {api-metadata}]`
+</ResponseField>
+
+## See Also
+
+- [Buffer Functions](/rpc-api/buffer-functions) - Buffer-specific operations
+- [Window Functions](/rpc-api/window-functions) - Window-specific operations
+- [Tabpage Functions](/rpc-api/tabpage-functions) - Tabpage-specific operations

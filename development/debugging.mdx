@@ -1,0 +1,600 @@
+---
+title: Debugging Neovim
+description: Tools and techniques for debugging Neovim during development
+---
+
+Neovim provides several powerful debugging tools and techniques for both developing and troubleshooting issues.
+
+## Quick Start
+
+<Steps>
+  <Step title="Enable debug build">
+    Build Neovim with debug symbols:
+    ```bash
+    make CMAKE_BUILD_TYPE=Debug
+    ```
+  </Step>
+  
+  <Step title="Check logs">
+    View the log file for runtime messages:
+    ```vim
+    :edit $NVIM_LOG_FILE
+    ```
+  </Step>
+  
+  <Step title="Use sanitizers">
+    Build with AddressSanitizer for memory errors:
+    ```bash
+    CC=clang make CMAKE_EXTRA_FLAGS="-DENABLE_ASAN_UBSAN=ON"
+    ```
+  </Step>
+</Steps>
+
+## Logging
+
+### Log Files
+
+Low-level log messages are written to `$NVIM_LOG_FILE`:
+
+```bash
+# View log location
+nvim --version | grep NVIM_LOG_FILE
+
+# Typical locations:
+# Linux: ~/.local/state/nvim/log
+# macOS: ~/.local/state/nvim/log
+```
+
+### Debug Build
+
+UI events are logged at DEBUG level:
+
+```bash
+rm -rf build/
+make CMAKE_BUILD_TYPE=Debug
+```
+
+### Log Filtering
+
+Filter logs by component using shell tools:
+
+```bash
+# Exclude UI messages
+tail -F ~/.local/state/nvim/log | grep -v UI
+
+# Watch for specific component
+tail -F ~/.local/state/nvim/log | grep RPC
+```
+
+### Custom Logging
+
+Add logging to C code:
+
+```c
+#include "nvim/log.h"
+
+// Log messages at different levels
+LOG_INFO("Starting operation");
+LOG_WARN("Unexpected condition: %d", value);
+LOG_ERR("Operation failed: %s", error_msg);
+
+// Log with callstack (Linux only)
+LOG_CALLSTACK();
+```
+
+<Note>
+  `LOG_CALLSTACK()` requires building with `-no-pie` flag:
+  ```bash
+  rm -rf build/
+  make CMAKE_BUILD_TYPE=Debug CMAKE_EXTRA_FLAGS="-DCMAKE_C_FLAGS=-no-pie"
+  ```
+</Note>
+
+## GDB Debugging
+
+### Attach to Running Process
+
+Attach GDB to a running Nvim instance:
+
+```bash
+# Get the PID
+# In Nvim: :lua print(vim.fn.getpid())
+
+# Attach with TUI
+gdb -tui -p 1234 build/bin/nvim
+```
+
+### Essential GDB Commands
+
+<CodeGroup>
+```bash Breakpoints
+(gdb) break foo           # Break at function foo()
+(gdb) break file.c:123    # Break at line 123
+(gdb) info breakpoints    # List all breakpoints
+(gdb) delete 1            # Delete breakpoint 1
+```
+
+```bash Execution Control
+(gdb) run                 # Start program
+(gdb) continue            # Continue execution (alias: c)
+(gdb) next                # Step over (alias: n)
+(gdb) step                # Step into (alias: s)
+(gdb) finish              # Step out of current function
+```
+
+```bash Inspection
+(gdb) print var           # Print variable value (alias: p)
+(gdb) print/x var         # Print in hexadecimal
+(gdb) backtrace           # Show call stack (alias: bt)
+(gdb) frame 3             # Switch to stack frame 3
+(gdb) info locals         # Show local variables
+```
+
+```bash TUI Mode
+(gdb) tui enable          # Enable TUI
+(gdb) CTRL-x CTRL-a       # Toggle TUI
+(gdb) <up> <down>         # Scroll source view
+```
+</CodeGroup>
+
+### Debug Functional Tests
+
+Use `TEST_TAG` to debug specific tests:
+
+```bash
+# Mark test with a tag
+it("does something #foo", function()
+  -- test code
+end)
+
+# Run with GDB
+GDB=1 TEST_TAG=foo make functionaltest
+```
+
+Then in another terminal:
+
+```bash
+gdb build/bin/nvim
+(gdb) target remote localhost:7777
+(gdb) break some_function
+(gdb) continue
+```
+
+### Using gdbserver
+
+Run Nvim under gdbserver for remote debugging:
+
+```bash
+# Start gdbserver
+gdbserver :6666 build/bin/nvim 2> gdbserver.log
+
+# In another terminal
+gdb build/bin/nvim
+(gdb) target remote localhost:6666
+```
+
+<Tip>
+  Use a [custom makefile](https://github.com/neovim/neovim/blob/master/BUILD.md#custom-makefile) to automate GDB sessions with tmux:
+  ```make
+  debug:
+      @tmux new-window -n 'dbg-neovim' 'gdbserver :6666 ./build/bin/nvim -D'
+      @tmux new-window -n 'dbg-cgdb' 'cgdb -x gdb_start.sh ./build/bin/nvim'
+  ```
+</Tip>
+
+### Reverse Debugging
+
+Record execution and step backwards:
+
+```bash
+(gdb) set record full insn-number-max unlimited
+(gdb) continue  # Run until main() executes
+(gdb) record    # Start recording
+# Trigger the bug
+(gdb) reverse-next     # Step backwards
+(gdb) reverse-step     # Step backwards into function
+```
+
+## LLDB Debugging
+
+### Basic Usage
+
+LLDB is the debugger for macOS and an alternative on Linux:
+
+```bash
+# Start LLDB
+lldb build/bin/nvim
+
+# Set breakpoint and run
+(lldb) breakpoint set -n main
+(lldb) run
+
+# Basic commands
+(lldb) next        # Step over
+(lldb) step        # Step into  
+(lldb) continue    # Continue execution
+(lldb) print var   # Print variable
+(lldb) bt          # Backtrace
+```
+
+### Debug Unit Tests
+
+```bash
+lldb .deps/usr/bin/luajit -- \
+  .deps/usr/bin/busted \
+  --lpath="./build/?.lua" \
+  test/unit/
+```
+
+### Debug TUI
+
+Debug the main process separately from the TUI:
+
+```bash
+# Start headless Nvim in LLDB
+lldb -- ./build/bin/nvim --headless --listen ~/.cache/nvim/debug.pipe
+
+# In LLDB
+(lldb) breakpoint set -n some_function
+(lldb) run
+
+# In another terminal, attach a UI
+./build/bin/nvim --remote-ui --server ~/.cache/nvim/debug.pipe
+```
+
+<Note>
+  The TUI process is separate from the main process, so breakpoints must be set in the correct one.
+</Note>
+
+## Sanitizers
+
+### Address Sanitizer (ASan)
+
+Detect memory errors at runtime:
+
+```bash
+# Build with ASan
+CC=clang make CMAKE_EXTRA_FLAGS="-DENABLE_ASAN_UBSAN=ON"
+
+# Run with logging
+mkdir -p ~/logs
+export ASAN_OPTIONS="detect_leaks=1:log_path=$HOME/logs/asan"
+./build/bin/nvim
+
+# Check logs
+cat ~/logs/asan.*
+```
+
+**Common errors detected:**
+- Heap buffer overflow
+- Stack buffer overflow
+- Use after free
+- Use after return
+- Memory leaks (with `detect_leaks=1`)
+
+### Memory Sanitizer (MSan)
+
+Detect uninitialized memory reads:
+
+```bash
+CC=clang make CMAKE_EXTRA_FLAGS="-DENABLE_MSAN=ON"
+export MSAN_OPTIONS="log_path=$HOME/logs/msan"
+```
+
+### Thread Sanitizer (TSan)
+
+Detect data races:
+
+```bash
+CC=clang make CMAKE_EXTRA_FLAGS="-DENABLE_TSAN=ON"
+export TSAN_OPTIONS="log_path=$HOME/logs/tsan"
+```
+
+<Tip>
+  ASan is significantly faster than Valgrind and catches more errors. Use it for all development.
+</Tip>
+
+## Backtraces
+
+### Linux
+
+Enable core dumps:
+
+```bash
+ulimit -c unlimited
+```
+
+#### Using coredumpctl
+
+On systemd-based systems:
+
+```bash
+# View most recent crash
+coredumpctl -1 gdb
+
+# Get full backtrace
+2>&1 coredumpctl -1 gdb | tee backtrace.txt
+(gdb) thread apply all bt full
+```
+
+#### Using core files
+
+```bash
+# Find core file (may be in /var/lib/apport/coredump or current directory)
+gdb build/bin/nvim ./core
+
+# Get backtrace
+(gdb) thread apply all bt full
+```
+
+### macOS
+
+#### Console.app
+
+View crash reports in Console:
+
+```bash
+open -a Console
+# Look under "Crash Reports" or "User Diagnostic Reports"
+```
+
+#### Enable core dumps
+
+```bash
+# Create cores directory
+sudo mkdir /cores
+sudo chown root:admin /cores
+sudo chmod 1775 /cores
+
+# Enable unlimited core dumps
+ulimit -c unlimited
+
+# Open core file
+lldb -c /cores/core.12345
+(lldb) bt
+```
+
+### Windows
+
+Attach Visual Studio debugger or use WinDbg:
+
+1. Start Nvim
+2. In Visual Studio: Tools → Attach to Process
+3. Choose the Nvim process
+4. Reproduce the crash
+5. When it breaks, use Debug → Load Symbols to load `nvim.pdb`
+6. View call stack
+
+## Performance Profiling
+
+### Easy Method
+
+The "poor man's profiler" is surprisingly effective:
+
+<Steps>
+  <Step title="Run slow code in a loop">
+    ```lua
+    for i = 1, 1000 do
+      slow_function()
+    end
+    ```
+  </Step>
+  
+  <Step title="Break execution 5-10 times">
+    While it's running, press Ctrl-C in GDB and capture the backtrace:
+    ```bash
+    (gdb) continue
+    ^C
+    (gdb) bt
+    (gdb) continue
+    ^C
+    (gdb) bt
+    # Repeat 5-10 times
+    ```
+  </Step>
+  
+  <Step title="Find the bottleneck">
+    The function that appears in most backtraces is usually the bottleneck.
+  </Step>
+</Steps>
+
+### perf + FlameGraph
+
+For advanced profiling on Linux:
+
+```bash
+# Record profile
+perf record -g ./build/bin/nvim some_file.txt
+# Quit Nvim
+
+# Generate report
+perf report
+
+# Or create a flamegraph
+perf script | stackcollapse-perf.pl | flamegraph.pl > flame.svg
+open flame.svg
+```
+
+### USDT Probes
+
+Neovim includes USDT probes for advanced tracing:
+
+```bash
+# List available probes
+sudo bpftrace -l 'usdt:build/bin/nvim:*'
+
+# Trace function calls
+sudo bpftrace -e '
+  usdt:build/bin/nvim:neovim:eval__call_func__entry {
+    printf("%s\n", str(arg0));
+  }
+'
+```
+
+Example: Track slow Vim functions with timing histogram:
+
+```python
+#!/usr/bin/env bpftrace
+
+usdt:build/bin/nvim:neovim:eval__call_func__entry {
+  @start[tid] = nsecs;
+}
+
+usdt:build/bin/nvim:neovim:eval__call_func__return {
+  $func = str(arg0);
+  $msecs = (nsecs - @start[tid]) / 1000000;
+  @time_histo = hist($msecs);
+  
+  if ($msecs >= 1000) {
+    printf("%u ms for %s\n", $msecs, $func);
+  }
+}
+```
+
+## TUI Debugging
+
+### Inspect TUI Output
+
+Use the [Ghostty](https://ghostty.org/) inspector or the `script` command:
+
+```bash
+# Record terminal session
+script foo
+./build/bin/nvim -u NONE
+# Do stuff, then exit with CTRL-D
+
+# Format with vterm-dump
+./.deps/usr/bin/vterm-dump foo > bar
+
+# Compare with another session
+diff bar other_session.txt
+```
+
+### Slow Down Redraws
+
+Visualize redraw behavior:
+
+```vim
+" Slow down redraws to 50ms per update
+:set writedelay=50 redrawdebug=compositor
+
+" Also highlight internal redraws
+:set writedelay=50 rdb=compositor,nodelta
+```
+
+### Terminfo Logging
+
+See what terminfo values Nvim is using:
+
+```bash
+nvim -V3log
+cat log
+```
+
+## Common Issues
+
+### Segmentation Faults
+
+<Steps>
+  <Step title="Build with ASan">
+    ```bash
+    CC=clang make CMAKE_EXTRA_FLAGS="-DENABLE_ASAN_UBSAN=ON"
+    ```
+  </Step>
+  
+  <Step title="Reproduce the crash">
+    ASan will provide a detailed error report immediately.
+  </Step>
+  
+  <Step title="If ASan doesn't help, get a backtrace">
+    ```bash
+    ulimit -c unlimited
+    # Reproduce crash
+    coredumpctl -1 gdb
+    (gdb) thread apply all bt full
+    ```
+  </Step>
+</Steps>
+
+### Memory Leaks
+
+```bash
+# Build with ASan leak detection
+CC=clang make CMAKE_EXTRA_FLAGS="-DENABLE_ASAN_UBSAN=ON"
+export ASAN_OPTIONS="detect_leaks=1:log_path=$HOME/logs/asan"
+
+# Run Nvim
+./build/bin/nvim
+
+# Check logs on exit
+cat ~/logs/asan.*
+```
+
+### Undefined Behavior
+
+UBSan catches many undefined behavior issues:
+
+```bash
+CC=clang make CMAKE_EXTRA_FLAGS="-DENABLE_ASAN_UBSAN=ON"
+```
+
+Common issues:
+- Integer overflow
+- Null pointer dereference
+- Misaligned pointer access
+- Signed integer overflow
+
+### Race Conditions
+
+Use Thread Sanitizer:
+
+```bash
+CC=clang make CMAKE_EXTRA_FLAGS="-DENABLE_TSAN=ON"
+export TSAN_OPTIONS="log_path=$HOME/logs/tsan"
+```
+
+## Development Workflow
+
+### Typical Debug Session
+
+<Steps>
+  <Step title="Build with debug symbols">
+    ```bash
+    make CMAKE_BUILD_TYPE=Debug
+    ```
+  </Step>
+  
+  <Step title="Run tests to narrow down the issue">
+    ```bash
+    make functionaltest TEST_FILE=test/functional/...
+    ```
+  </Step>
+  
+  <Step title="Add targeted logging">
+    ```c
+    LOG_INFO("checkpoint: value=%d", my_var);
+    ```
+  </Step>
+  
+  <Step title="Use GDB for precise debugging">
+    ```bash
+    gdb build/bin/nvim
+    (gdb) break suspected_function
+    (gdb) run
+    ```
+  </Step>
+  
+  <Step title="Verify fix with sanitizers">
+    ```bash
+    CC=clang make CMAKE_EXTRA_FLAGS="-DENABLE_ASAN_UBSAN=ON"
+    ```
+  </Step>
+</Steps>
+
+## See Also
+
+- [:help dev-tools](https://neovim.io/doc/user/dev_tools.html) - Official debugging documentation
+- [C Code Style Guide](/development/code-style) - C coding standards
+- [Contributing Guide](https://github.com/neovim/neovim/blob/master/CONTRIBUTING.md)
+- [GDB Documentation](https://sourceware.org/gdb/documentation/)
+- [LLDB Tutorial](https://lldb.llvm.org/use/tutorial.html)

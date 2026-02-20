@@ -1,0 +1,191 @@
+---
+title: vim.ui
+description: User interface interaction functions for prompting and selecting
+---
+
+The `vim.ui` module provides functions for interacting with users through prompts, selections, and system-level operations like opening files and URLs.
+
+## Functions
+
+### vim.ui.select()
+
+Prompts the user to pick from a list of items, allowing arbitrary (potentially asynchronous) work until `on_choice`.
+
+<ParamField path="items" type="table" required>
+  List of arbitrary items to choose from
+</ParamField>
+
+<ParamField path="opts" type="table">
+  Configuration options
+  
+  <ParamField path="prompt" type="string">
+    Text of the prompt. Defaults to `Select one of:`
+  </ParamField>
+  
+  <ParamField path="format_item" type="function">
+    Function to format an individual item from `items`. Defaults to `tostring`
+  </ParamField>
+  
+  <ParamField path="kind" type="string">
+    Arbitrary hint string indicating the item shape. Plugins reimplementing `vim.ui.select` may wish to use this to infer the structure or semantics of `items`
+  </ParamField>
+</ParamField>
+
+<ParamField path="on_choice" type="function" required>
+  Called once the user made a choice. Receives `(item, idx)` where `item` is the selected item or `nil` if aborted, and `idx` is the 1-based index
+</ParamField>
+
+<CodeGroup>
+```lua Example: Tab/Space Selection
+vim.ui.select({ 'tabs', 'spaces' }, {
+    prompt = 'Select tabs or spaces:',
+    format_item = function(item)
+        return "I'd like to choose " .. item
+    end,
+}, function(choice)
+    if choice == 'spaces' then
+        vim.o.expandtab = true
+    else
+        vim.o.expandtab = false
+    end
+end)
+```
+
+```lua Example: LSP Code Actions
+vim.ui.select(code_actions, {
+    prompt = 'Select code action:',
+    format_item = function(action)
+        return action.title
+    end,
+}, function(action)
+    if action then
+        vim.lsp.buf.execute_command(action.command)
+    end
+end)
+```
+</CodeGroup>
+
+---
+
+### vim.ui.input()
+
+Prompts the user for input, allowing arbitrary (potentially asynchronous) work until `on_confirm`.
+
+<ParamField path="opts" type="table">
+  Configuration options
+  
+  <ParamField path="prompt" type="string">
+    Text of the prompt
+  </ParamField>
+  
+  <ParamField path="default" type="string">
+    Default reply to the input
+  </ParamField>
+  
+  <ParamField path="completion" type="string">
+    Specifies type of completion supported for input. Supported types are the same that can be supplied to a user-defined command using the `-complete=` argument. See `:help :command-completion`
+  </ParamField>
+  
+  <ParamField path="highlight" type="function">
+    Function that will be used for highlighting user inputs
+  </ParamField>
+</ParamField>
+
+<ParamField path="on_confirm" type="function" required>
+  Called once the user confirms or aborts the input. `input` is what the user typed (might be an empty string), or `nil` if the user aborted the dialog
+</ParamField>
+
+<CodeGroup>
+```lua Example: Setting shiftwidth
+vim.ui.input({ prompt = 'Enter value for shiftwidth: ' }, function(input)
+    vim.o.shiftwidth = tonumber(input)
+end)
+```
+
+```lua Example: Rename with completion
+vim.ui.input({
+    prompt = 'New name: ',
+    default = 'old_name',
+    completion = 'file',
+}, function(input)
+    if input then
+        vim.lsp.buf.rename(input)
+    end
+end)
+```
+</CodeGroup>
+
+---
+
+### vim.ui.open()
+
+Opens `path` with the system default handler (macOS `open`, Windows `explorer.exe`, Linux `xdg-open`, etc.), or returns an error message on failure.
+
+Expands `~/` and environment variables in filesystem paths.
+
+<ParamField path="path" type="string" required>
+  Path or URL to open
+</ParamField>
+
+<ParamField path="opt" type="table">
+  Options
+  
+  <ParamField path="cmd" type="string[]">
+    Command used to open the path or URL
+  </ParamField>
+</ParamField>
+
+<ResponseField name="return" type="vim.SystemObj|nil, string|nil">
+  Returns command object (or nil if not found) and error message (or nil on success)
+</ResponseField>
+
+<CodeGroup>
+```lua Example: Open URL
+-- Asynchronous
+vim.ui.open("https://neovim.io/")
+```
+
+```lua Example: Open File
+vim.ui.open("~/path/to/file")
+```
+
+```lua Example: Custom Command
+-- Use the "osurl" command to handle the path or URL
+vim.ui.open("gh#neovim/neovim!29490", { cmd = { 'osurl' } })
+```
+
+```lua Example: Synchronous
+-- Wait until the process exits
+local cmd, err = vim.ui.open("$VIMRUNTIME")
+if cmd then
+  cmd:wait()
+end
+```
+</CodeGroup>
+
+## Use Cases
+
+### Interactive Configuration
+
+Use `vim.ui.select()` and `vim.ui.input()` to create interactive configuration wizards:
+
+```lua
+vim.ui.select({'dark', 'light'}, {
+    prompt = 'Select theme:'
+}, function(theme)
+    if theme then
+        vim.cmd('colorscheme ' .. theme)
+    end
+end)
+```
+
+### Opening Documentation
+
+Quickly open documentation or project files:
+
+```lua
+vim.keymap.set('n', 'gx', function()
+    local url = vim.fn.expand('<cWORD>')
+    vim.ui.open(url)
+end, { desc = 'Open URL under cursor' })
+```

@@ -1,0 +1,314 @@
+---
+title: Plugin Development Overview
+description: Complete guide to developing Neovim plugins with Lua and Vimscript
+---
+
+Neovim provides a powerful plugin architecture that allows you to extend the editor's functionality using Lua or Vimscript. This guide covers the essential concepts for plugin development.
+
+## Why Write Neovim Plugins?
+
+Neovim plugins can:
+- Add new commands and keymaps
+- Integrate external tools and services
+- Provide language-specific features
+- Customize the UI and user experience
+- Automate repetitive workflows
+
+## Plugin Architecture
+
+Neovim discovers and loads plugins automatically from your 'runtimepath'. The standard plugin structure includes:
+
+```
+plugin-name/
+├── lua/
+│   └── plugin-name/
+│       ├── init.lua        # Main plugin logic
+│       └── config.lua      # Configuration handling
+├── plugin/
+│   └── plugin-name.vim     # Auto-loaded on startup
+├── autoload/
+│   └── plugin-name.vim     # Lazy-loaded functions
+├── doc/
+│   └── plugin-name.txt     # Help documentation
+└── README.md
+```
+
+## Lua vs Vimscript
+
+<Note>
+Modern Neovim plugins should use **Lua** as the primary language. Lua offers better performance, cleaner syntax, and full access to Neovim's API.
+</Note>
+
+### When to Use Lua
+
+- **New plugins**: Always start with Lua
+- **Performance-critical code**: Lua is significantly faster
+- **API integration**: Full access to `vim.api.*` functions
+- **Async operations**: Better support for non-blocking code
+
+### When to Use Vimscript
+
+- **Maintaining legacy plugins**: Keep existing Vimscript code
+- **Simple autocommands**: Sometimes more concise
+- **Vim compatibility**: If supporting Vim is required
+
+## Development Languages
+
+<CodeGroup>
+```lua Lua Plugin
+-- lua/myplugin/init.lua
+local M = {}
+
+M.setup = function(opts)
+  opts = opts or {}
+  
+  -- Create user commands
+  vim.api.nvim_create_user_command('MyPlugin', function()
+    print('Hello from MyPlugin!')
+  end, { desc = 'Run MyPlugin' })
+  
+  -- Set up keymaps
+  vim.keymap.set('n', '<leader>mp', function()
+    M.run()
+  end, { desc = 'MyPlugin: Run' })
+end
+
+M.run = function()
+  local bufnr = vim.api.nvim_get_current_buf()
+  local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+  vim.notify('Buffer has ' .. #lines .. ' lines', vim.log.levels.INFO)
+end
+
+return M
+```
+
+```vim Vimscript Plugin
+" plugin/myplugin.vim
+if exists('g:loaded_myplugin')
+  finish
+endif
+let g:loaded_myplugin = 1
+
+" Define commands
+command! MyPlugin call myplugin#run()
+
+" Set up mappings
+nnoremap <silent> <Plug>(MyPluginRun) :call myplugin#run()<CR>
+```
+</CodeGroup>
+
+## Core APIs
+
+Neovim provides three main interfaces for plugin development:
+
+### 1. Lua API (`vim.api`)
+
+Direct access to Neovim's C API functions:
+
+```lua
+-- Buffer operations
+local bufnr = vim.api.nvim_create_buf(false, true)
+vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, {'Hello', 'World'})
+
+-- Window operations
+local win = vim.api.nvim_get_current_win()
+vim.api.nvim_win_set_cursor(win, {1, 0})
+
+-- Options
+vim.api.nvim_set_option_value('number', true, { scope = 'local' })
+```
+
+### 2. Lua Standard Library (`vim.*`)
+
+High-level Lua conveniences:
+
+```lua
+-- Notifications
+vim.notify('Operation complete', vim.log.levels.INFO)
+
+-- Filesystem operations
+local files = vim.fs.find('*.lua', { type = 'file', limit = 10 })
+
+-- Iteration
+vim.iter({ 1, 2, 3 }):map(function(v) return v * 2 end):totable()
+```
+
+### 3. Vimscript Functions
+
+Access from Lua using `vim.fn`:
+
+```lua
+-- Call Vimscript functions
+local expand_path = vim.fn.expand('%:p')
+local file_readable = vim.fn.filereadable(expand_path)
+```
+
+## Plugin Loading
+
+Neovim loads plugins in this order:
+
+<Steps>
+<Step title="Initialization">
+Neovim reads the 'runtimepath' option to find plugin directories.
+</Step>
+
+<Step title="Plugin Files">
+All `plugin/**/*.{vim,lua}` files are sourced automatically at startup.
+</Step>
+
+<Step title="Module Loading">
+Lua modules in `lua/` directories are loaded on-demand with `require()`.
+</Step>
+
+<Step title="Filetype Detection">
+`ftdetect/` files run during filetype detection.
+</Step>
+
+<Step title="After Scripts">
+`after/plugin/` scripts run after all other plugins.
+</Step>
+</Steps>
+
+## Module System
+
+Lua plugins use the `require()` system for loading modules:
+
+```lua
+-- Load a module from lua/mymodule/utils.lua
+local utils = require('mymodule.utils')
+
+-- Module discovery follows these patterns:
+-- require('foo.bar') searches:
+--   lua/foo/bar.lua
+--   lua/foo/bar/init.lua
+```
+
+<Note>
+Modules are cached after first load. Use `package.loaded['module'] = nil` to reload during development.
+</Note>
+
+## Configuration Patterns
+
+Modern plugins follow the `setup()` pattern:
+
+```lua
+local M = {}
+
+-- Default configuration
+local defaults = {
+  enabled = true,
+  timeout = 1000,
+  on_complete = function() end,
+}
+
+M.config = {}
+
+M.setup = function(opts)
+  -- Merge user options with defaults
+  M.config = vim.tbl_deep_extend('force', defaults, opts or {})
+  
+  -- Initialize plugin
+  if M.config.enabled then
+    M.init()
+  end
+end
+
+M.init = function()
+  -- Plugin initialization logic
+end
+
+return M
+```
+
+Users configure your plugin:
+
+```lua
+require('myplugin').setup({
+  enabled = true,
+  timeout = 2000,
+})
+```
+
+## Event Handling
+
+Plugins can respond to Neovim events using autocommands:
+
+```lua
+-- Create an autocommand group
+local group = vim.api.nvim_create_augroup('MyPlugin', { clear = true })
+
+-- Listen to buffer events
+vim.api.nvim_create_autocmd('BufWritePre', {
+  group = group,
+  pattern = '*.lua',
+  callback = function(args)
+    print('Saving ' .. args.file)
+    -- Format before save
+  end,
+})
+
+-- Listen to filetype events
+vim.api.nvim_create_autocmd('FileType', {
+  group = group,
+  pattern = 'python',
+  callback = function()
+    vim.opt_local.tabstop = 4
+  end,
+})
+```
+
+## Async Operations
+
+Use `vim.uv` (libuv) for async operations:
+
+```lua
+local function read_file_async(path, callback)
+  vim.uv.fs_open(path, 'r', 438, function(err, fd)
+    if err then
+      callback(err, nil)
+      return
+    end
+    
+    vim.uv.fs_fstat(fd, function(err, stat)
+      vim.uv.fs_read(fd, stat.size, 0, function(err, data)
+        vim.uv.fs_close(fd)
+        callback(err, data)
+      end)
+    end)
+  end)
+end
+```
+
+<Warning>
+API functions cannot be called directly from async callbacks. Use `vim.schedule()` to defer execution to the main loop.
+</Warning>
+
+```lua
+vim.uv.new_timer():start(1000, 0, vim.schedule_wrap(function()
+  vim.api.nvim_command('echo "Timer fired!"')
+end))
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Lua Guide" icon="code" href="/plugins/lua-guide">
+    Learn Lua plugin development patterns
+  </Card>
+  <Card title="Plugin Architecture" icon="diagram-project" href="/plugins/plugin-architecture">
+    Best practices and design patterns
+  </Card>
+  <Card title="Vimscript" icon="file-code" href="/plugins/vimscript">
+    Legacy Vimscript plugin development
+  </Card>
+  <Card title="Remote Plugins" icon="network-wired" href="/plugins/remote-plugins">
+    Build plugins in any language
+  </Card>
+</CardGroup>
+
+## Resources
+
+- **API Reference**: `:help api.txt`
+- **Lua Guide**: `:help lua-guide`
+- **Plugin Guidelines**: `:help write-plugin`
+- **Contributing**: See [CONTRIBUTING.md](https://github.com/neovim/neovim/blob/master/CONTRIBUTING.md)

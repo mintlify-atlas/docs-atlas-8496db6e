@@ -1,0 +1,381 @@
+---
+title: Code Lens
+description: Display and execute actionable code insights with LSP code lens
+---
+
+Code lenses are contextual commands displayed inline in your code, providing quick access to actions like running tests, showing references, or executing custom commands. They're rendered as virtual text above relevant code locations.
+
+## Enabling Code Lens
+
+Code lens must be explicitly enabled per buffer or client:
+
+```lua
+-- Enable for current buffer
+vim.lsp.codelens.enable(true, { bufnr = 0 })
+
+-- Enable for specific client
+vim.lsp.codelens.enable(true, { client_id = client_id })
+
+-- Enable globally (all buffers and clients)
+vim.lsp.codelens.enable(true)
+```
+
+### Enable on Attach
+
+Automatically enable code lens when a supporting server attaches:
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    if client:supports_method('textDocument/codeLens') then
+      vim.lsp.codelens.enable(true, { bufnr = args.buf })
+    end
+  end,
+})
+```
+
+## Running Code Lenses
+
+Execute the code lens at the cursor position:
+
+```lua
+-- Run code lens at cursor
+vim.lsp.codelens.run()
+
+-- Run with specific client
+vim.lsp.codelens.run({ client_id = client_id })
+```
+
+<Note>
+  If multiple code lenses exist at the cursor position, you'll be prompted to select one.
+</Note>
+
+### Keymap Example
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    if client:supports_method('textDocument/codeLens') then
+      vim.lsp.codelens.enable(true, { bufnr = args.buf })
+      
+      vim.keymap.set('n', '<leader>cl', vim.lsp.codelens.run, {
+        buffer = args.buf,
+        desc = 'Run Code Lens',
+      })
+    end
+  end,
+})
+```
+
+## Code Lens Display
+
+Code lenses appear as virtual text above the relevant line:
+
+```go
+// ▶ run test | 0 references
+func TestExample(t *testing.T) {
+    // test code
+}
+```
+
+The display format is:
+```
+<command title> | <command title> | ...
+```
+
+Multiple code lenses on the same line are separated by ` | `.
+
+## Checking Code Lens Status
+
+Query whether code lens is enabled:
+
+```lua
+-- Check if enabled for current buffer
+local enabled = vim.lsp.codelens.is_enabled({ bufnr = 0 })
+
+-- Check for specific client
+local enabled = vim.lsp.codelens.is_enabled({
+  bufnr = 0,
+  client_id = client_id,
+})
+```
+
+### Toggle Code Lens
+
+```lua
+vim.keymap.set('n', '<leader>ct', function()
+  local enabled = vim.lsp.codelens.is_enabled({ bufnr = 0 })
+  vim.lsp.codelens.enable(not enabled, { bufnr = 0 })
+  vim.notify(
+    'Code lens ' .. (enabled and 'disabled' or 'enabled'),
+    vim.log.levels.INFO
+  )
+end, { desc = 'Toggle Code Lens' })
+```
+
+## Retrieving Code Lenses
+
+Get all code lenses in a buffer:
+
+```lua
+-- Get all code lenses in current buffer
+local lenses = vim.lsp.codelens.get({ bufnr = 0 })
+
+for _, item in ipairs(lenses) do
+  print(string.format(
+    'Client %d: %s at line %d',
+    item.client_id,
+    item.lens.command.title,
+    item.lens.range.start.line + 1
+  ))
+end
+```
+
+### Filter by Client
+
+```lua
+local lenses = vim.lsp.codelens.get({
+  bufnr = 0,
+  client_id = client_id,
+})
+```
+
+## Customizing Appearance
+
+Code lenses use highlight groups for styling:
+
+<CodeGroup>
+```lua Default Highlights
+-- Code lens text
+vim.api.nvim_set_hl(0, 'LspCodeLens', {
+  fg = '#808080',
+  italic = true,
+})
+
+-- Separator between multiple lenses
+vim.api.nvim_set_hl(0, 'LspCodeLensSeparator', {
+  fg = '#606060',
+})
+```
+
+```lua Custom Style
+vim.api.nvim_set_hl(0, 'LspCodeLens', {
+  fg = '#0087ff',
+  bold = true,
+  italic = true,
+})
+
+vim.api.nvim_set_hl(0, 'LspCodeLensSeparator', {
+  fg = '#005f87',
+})
+```
+</CodeGroup>
+
+## Automatic Refresh
+
+Code lenses automatically refresh when:
+- The buffer content changes
+- The buffer is reloaded
+- The server sends a `workspace/codeLens/refresh` request
+
+Manual refresh happens on every visible line when scrolling.
+
+## Code Lens Resolution
+
+Some servers send unresolved code lenses (without commands) that must be resolved on-demand:
+
+<Steps>
+  <Step title="Initial Request">
+    Neovim requests code lenses via `textDocument/codeLens`:
+    ```lua
+    {
+      textDocument = {
+        uri = 'file:///path/to/file.go'
+      }
+    }
+    ```
+  </Step>
+
+  <Step title="Server Response">
+    Server returns lenses, possibly without commands:
+    ```lua
+    {
+      {
+        range = { start = { line = 10, character = 0 }, ... },
+        -- No command yet
+      }
+    }
+    ```
+  </Step>
+
+  <Step title="Lazy Resolution">
+    When the line becomes visible, Neovim resolves the lens via `codeLens/resolve`:
+    ```lua
+    {
+      range = { start = { line = 10, character = 0 }, ... },
+      command = {
+        title = 'run test',
+        command = 'gopls.run_test',
+        arguments = { ... },
+      }
+    }
+    ```
+  </Step>
+</Steps>
+
+<Note>
+  Resolution is automatic and happens only for visible code lenses to minimize server requests.
+</Note>
+
+## Common Use Cases
+
+### Go: Run Tests
+
+```go
+// ▶ run test | debug test
+func TestExample(t *testing.T) {
+    assert.Equal(t, 1, 1)
+}
+```
+
+Code lenses provide quick access to run or debug individual tests.
+
+### Rust: Implementations
+
+```rust
+// 12 implementations
+trait MyTrait {
+    fn method(&self);
+}
+```
+
+Show the number of implementations and navigate to them.
+
+### TypeScript: References
+
+```typescript
+// 5 references
+export function calculate(x: number): number {
+    return x * 2;
+}
+```
+
+Display reference counts and navigate to them.
+
+## Complete Example
+
+```lua
+-- Enable code lens with custom configuration
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    local bufnr = args.buf
+    
+    if client:supports_method('textDocument/codeLens') then
+      -- Enable code lens
+      vim.lsp.codelens.enable(true, { bufnr = bufnr })
+      
+      -- Create keymaps
+      local opts = { buffer = bufnr }
+      
+      vim.keymap.set('n', '<leader>cl', vim.lsp.codelens.run,
+        vim.tbl_extend('force', opts, { desc = 'Run Code Lens' })
+      )
+      
+      vim.keymap.set('n', '<leader>ct', function()
+        local enabled = vim.lsp.codelens.is_enabled({ bufnr = bufnr })
+        vim.lsp.codelens.enable(not enabled, { bufnr = bufnr })
+      end, vim.tbl_extend('force', opts, { desc = 'Toggle Code Lens' }))
+      
+      -- Show available code lenses
+      vim.keymap.set('n', '<leader>ci', function()
+        local lenses = vim.lsp.codelens.get({ bufnr = bufnr })
+        local items = {}
+        for _, item in ipairs(lenses) do
+          local line = item.lens.range.start.line + 1
+          local title = item.lens.command and item.lens.command.title or 'unresolved'
+          table.insert(items, string.format('Line %d: %s', line, title))
+        end
+        if #items > 0 then
+          vim.notify(table.concat(items, '\n'), vim.log.levels.INFO)
+        else
+          vim.notify('No code lenses available', vim.log.levels.INFO)
+        end
+      end, vim.tbl_extend('force', opts, { desc = 'Info: Code Lenses' }))
+    end
+  end,
+})
+
+-- Customize highlights
+vim.api.nvim_set_hl(0, 'LspCodeLens', {
+  fg = '#6c6c6c',
+  italic = true,
+})
+
+vim.api.nvim_set_hl(0, 'LspCodeLensSeparator', {
+  fg = '#4c4c4c',
+})
+```
+
+## Workspace Refresh Handler
+
+Handle server requests to refresh all code lenses:
+
+```lua
+-- This is handled automatically by Neovim
+-- But you can add custom behavior:
+vim.lsp.handlers['workspace/codeLens/refresh'] = function(err, result, ctx)
+  if err then
+    return vim.NIL
+  end
+  
+  -- Custom notification
+  vim.notify('Code lenses refreshed', vim.log.levels.DEBUG)
+  
+  -- Call default handler
+  return vim.lsp.codelens.on_refresh(err, result, ctx)
+end
+```
+
+## Disabling Code Lens
+
+```lua
+-- Disable for current buffer
+vim.lsp.codelens.enable(false, { bufnr = 0 })
+
+-- Disable for specific client
+vim.lsp.codelens.enable(false, {
+  bufnr = 0,
+  client_id = client_id,
+})
+```
+
+<Warning>
+  Disabling code lens will clear all displayed lenses from the buffer.
+</Warning>
+
+## Performance Considerations
+
+Code lenses are efficiently rendered using Neovim's decoration provider:
+- Only visible lines are processed
+- Resolution happens lazily when lenses scroll into view
+- Updates are debounced (200ms) after buffer changes
+
+## Server Support
+
+Code lens support varies by language server:
+
+| Language | Server | Support |
+|----------|--------|--------|
+| Go | gopls | Excellent (run/debug tests, implementations) |
+| Rust | rust-analyzer | Excellent (run tests, implementations, debug) |
+| TypeScript | tsserver | Good (references) |
+| C# | omnisharp | Good (references, tests) |
+| Java | jdtls | Excellent (references, implementations, tests) |
+
+## Related
+
+- [Custom Servers](/lsp/custom-servers) - Configure language servers
+- [Progress Reporting](/lsp/progress) - Monitor server operations

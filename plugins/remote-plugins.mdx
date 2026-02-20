@@ -1,0 +1,563 @@
+---
+title: Remote Plugin Architecture
+description: Build Neovim plugins in any programming language using RPC
+---
+
+Neovim's remote plugin architecture allows you to write plugins in **any language** that can communicate over MessagePack RPC. This enables you to leverage existing libraries and tools from your language ecosystem.
+
+## Overview
+
+Remote plugins run as separate processes that communicate with Neovim via RPC (Remote Procedure Call). This architecture provides:
+
+- **Language Freedom**: Write plugins in Python, Ruby, JavaScript, Go, Rust, or any language
+- **Isolation**: Plugin crashes don't crash Neovim
+- **Concurrency**: Plugins can use native threading and async features
+- **Library Access**: Use any library from your language ecosystem
+
+## Architecture
+
+```mermaid
+graph LR
+    A[Neovim Core] <-->|MessagePack RPC| B[Plugin Host]
+    B <--> C[Python Plugin]
+    B <--> D[Ruby Plugin]
+    B <--> E[Node.js Plugin]
+```
+
+<Note>
+Neovim communicates with plugin hosts using MessagePack-RPC over stdin/stdout. Plugin hosts manage the lifecycle of individual plugins.
+</Note>
+
+## RPC Communication
+
+### MessagePack-RPC Protocol
+
+Neovim implements MessagePack-RPC with these constraints:
+
+1. Responses must be given in reverse order (like unwinding a stack)
+2. All messages are processed in the order received
+
+### Message Types
+
+<CodeGroup>
+```python Request (expects response)
+# Request format: [type, msgid, method, params]
+[0, 1, 'nvim_get_current_line', []]
+
+# Response format: [type, msgid, error, result]
+[1, 1, None, 'Current line text']
+```
+
+```python Notification (no response)
+# Notification format: [type, method, params]
+[2, 'nvim_command', ['echo "Hello"']]
+```
+</CodeGroup>
+
+## Python Remote Plugins
+
+Python is the most mature remote plugin language, with full pynvim support.
+
+### Setup
+
+<Steps>
+<Step title="Install pynvim">
+```bash
+pip3 install pynvim
+```
+</Step>
+
+<Step title="Create Plugin File">
+Create `rplugin/python3/myplugin.py`:
+```python
+import pynvim
+
+@pynvim.plugin
+class MyPlugin:
+    def __init__(self, nvim):
+        self.nvim = nvim
+        
+    @pynvim.command('HelloPython', nargs='*', sync=True)
+    def hello_command(self, args):
+        self.nvim.command('echo "Hello from Python!"')
+    
+    @pynvim.function('AddNumbers', sync=True)
+    def add_function(self, args):
+        return args[0] + args[1]
+    
+    @pynvim.autocmd('BufEnter', pattern='*.py', sync=True)
+    def on_buf_enter(self):
+        self.nvim.out_write('Entering Python file\n')
+```
+</Step>
+
+<Step title="Update Remote Plugins">
+Run in Neovim:
+```vim
+:UpdateRemotePlugins
+```
+
+Restart Neovim to load the plugin.
+</Step>
+</Steps>
+
+### Python API Examples
+
+<CodeGroup>
+```python Buffer Operations
+import pynvim
+
+@pynvim.plugin
+class BufferPlugin:
+    def __init__(self, nvim):
+        self.nvim = nvim
+    
+    @pynvim.command('CountLines')
+    def count_lines(self):
+        buf = self.nvim.current.buffer
+        line_count = len(buf)
+        self.nvim.out_write(f'Buffer has {line_count} lines\n')
+    
+    @pynvim.command('AppendDate')
+    def append_date(self):
+        import datetime
+        buf = self.nvim.current.buffer
+        date = datetime.datetime.now().strftime('%Y-%m-%d')
+        buf.append(f'Date: {date}')
+```
+
+```python Async Operations
+import pynvim
+import asyncio
+
+@pynvim.plugin
+class AsyncPlugin:
+    def __init__(self, nvim):
+        self.nvim = nvim
+    
+    @pynvim.command('FetchData', sync=False)
+    def fetch_data(self):
+        # Runs asynchronously
+        import urllib.request
+        with urllib.request.urlopen('https://api.example.com/data') as response:
+            data = response.read()
+        
+        # Schedule UI update on main thread
+        def update_ui():
+            self.nvim.command('echo "Data fetched!"')
+        self.nvim.async_call(update_ui)
+```
+
+```python Window Management
+import pynvim
+
+@pynvim.plugin
+class WindowPlugin:
+    def __init__(self, nvim):
+        self.nvim = nvim
+    
+    @pynvim.command('SplitAndOpen', nargs='1')
+    def split_and_open(self, args):
+        filename = args[0]
+        
+        # Create new window
+        self.nvim.command('split')
+        
+        # Get new window and buffer
+        win = self.nvim.current.window
+        buf = self.nvim.current.buffer
+        
+        # Load file
+        self.nvim.command(f'edit {filename}')
+```
+</CodeGroup>
+
+### Decorators
+
+Pynvim provides several decorators:
+
+```python
+@pynvim.plugin
+class MyPlugin:
+    # Command decorator
+    @pynvim.command(
+        'MyCommand',
+        nargs='*',      # Number of arguments
+        range='',       # Accept range
+        count=None,     # Accept count
+        bang=False,     # Accept bang (!)
+        sync=True,      # Synchronous (blocks Neovim)
+    )
+    def my_command(self, args, range=None):
+        pass
+    
+    # Function decorator
+    @pynvim.function(
+        'MyFunction',
+        sync=True,      # Synchronous
+    )
+    def my_function(self, args):
+        return result
+    
+    # Autocmd decorator
+    @pynvim.autocmd(
+        'BufWritePre',  # Event
+        pattern='*.py', # File pattern
+        sync=True,      # Synchronous
+    )
+    def on_buf_write(self):
+        pass
+```
+
+<Warning>
+**Sync vs Async**: Set `sync=True` for operations that must complete before Neovim continues. Use `sync=False` for background operations.
+</Warning>
+
+## Node.js Remote Plugins
+
+Use the `neovim` npm package for JavaScript/TypeScript plugins.
+
+### Setup
+
+<Steps>
+<Step title="Install Dependencies">
+```bash
+npm install -g neovim
+```
+</Step>
+
+<Step title="Create Plugin File">
+Create `rplugin/node/myplugin.js`:
+```javascript
+const { Plugin } = require('neovim');
+
+module.exports = (plugin) => {
+  // Define command
+  plugin.registerCommand('HelloNode', async () => {
+    await plugin.nvim.command('echo "Hello from Node.js!"');
+  });
+  
+  // Define function
+  plugin.registerFunction('Multiply', async (args) => {
+    return args[0] * args[1];
+  }, { sync: true });
+  
+  // Define autocmd
+  plugin.registerAutocmd('BufEnter', async (filename) => {
+    await plugin.nvim.outWrite(`Entering ${filename}\n`);
+  }, { pattern: '*.js' });
+};
+```
+</Step>
+
+<Step title="Update Remote Plugins">
+```vim
+:UpdateRemotePlugins
+```
+</Step>
+</Steps>
+
+### Node.js API Examples
+
+```javascript
+const { Plugin } = require('neovim');
+
+module.exports = (plugin) => {
+  // Buffer operations
+  plugin.registerCommand('ProcessBuffer', async () => {
+    const buffer = await plugin.nvim.buffer;
+    const lines = await buffer.lines;
+    const lineCount = lines.length;
+    
+    await plugin.nvim.outWrite(`Buffer has ${lineCount} lines\n`);
+  });
+  
+  // Async with external libraries
+  plugin.registerCommand('FetchUrl', async (args) => {
+    const fetch = require('node-fetch');
+    const url = args[0];
+    
+    try {
+      const response = await fetch(url);
+      const data = await response.text();
+      await plugin.nvim.command(`echo "Fetched ${data.length} bytes"`);
+    } catch (err) {
+      await plugin.nvim.errWrite(`Error: ${err.message}\n`);
+    }
+  }, { nargs: '1' });
+};
+```
+
+## Ruby Remote Plugins
+
+Use the `neovim` gem for Ruby plugins.
+
+### Setup
+
+```bash
+gem install neovim
+```
+
+Create `rplugin/ruby/myplugin.rb`:
+
+```ruby
+require 'neovim'
+
+Neovim.plugin do |plug|
+  # Define command
+  plug.command(:HelloRuby) do |nvim|
+    nvim.command('echo "Hello from Ruby!"')
+  end
+  
+  # Define function
+  plug.function(:Capitalize, sync: true) do |nvim, str|
+    str.capitalize
+  end
+  
+  # Define autocmd
+  plug.autocmd(:BufEnter, pattern: '*.rb') do |nvim, filename|
+    nvim.out_write("Entering #{filename}\n")
+  end
+end
+```
+
+## Generic RPC Plugins
+
+You can create plugins in any language by implementing the MessagePack-RPC protocol.
+
+### Basic RPC Plugin Structure
+
+<Steps>
+<Step title="Read from stdin">
+Read MessagePack-encoded messages from stdin.
+</Step>
+
+<Step title="Decode Messages">
+Parse MessagePack to get method name and arguments.
+</Step>
+
+<Step title="Execute Commands">
+Call appropriate handlers based on method name.
+</Step>
+
+<Step title="Send Responses">
+Encode response as MessagePack and write to stdout.
+</Step>
+</Steps>
+
+### Example: Go RPC Plugin
+
+```go
+package main
+
+import (
+    "github.com/neovim/go-client/nvim"
+    "github.com/neovim/go-client/nvim/plugin"
+)
+
+func hello(v *nvim.Nvim, args []string) error {
+    return v.Command("echo 'Hello from Go!'")
+}
+
+func main() {
+    plugin.Main(func(p *plugin.Plugin) error {
+        p.HandleCommand(&plugin.CommandOptions{
+            Name: "HelloGo",
+        }, hello)
+        return nil
+    })
+}
+```
+
+## Communication Patterns
+
+### Synchronous Calls
+
+```python
+# Plugin blocks Neovim until completion
+@pynvim.command('SyncCommand', sync=True)
+def sync_command(self):
+    result = self.nvim.eval('2 + 2')
+    self.nvim.command(f'echo "{result}"')
+```
+
+### Asynchronous Calls
+
+```python
+# Plugin runs in background
+@pynvim.command('AsyncCommand', sync=False)
+def async_command(self):
+    import time
+    time.sleep(5)  # Neovim remains responsive
+    
+    # Update UI on main thread
+    self.nvim.async_call(lambda: self.nvim.command('echo "Done!"'))
+```
+
+### Request/Response
+
+```python
+# Plugin makes request and waits for response
+@pynvim.function('GetCurrentLine', sync=True)
+def get_current_line(self):
+    line = self.nvim.current.line
+    return line
+```
+
+### Notifications
+
+```python
+# Send notification (no response expected)
+def notify_nvim(self, message):
+    self.nvim.command(f'echo "{message}"', async_=True)
+```
+
+## Best Practices
+
+<Steps>
+<Step title="Use Async for Long Operations">
+Don't block Neovim's UI:
+```python
+@pynvim.command('LongTask', sync=False)
+def long_task(self):
+    # Long-running operation
+    result = compute_for_5_seconds()
+    
+    # Update UI
+    self.nvim.async_call(lambda: self.show_result(result))
+```
+</Step>
+
+<Step title="Handle Errors Gracefully">
+```python
+@pynvim.command('SafeCommand', sync=True)
+def safe_command(self):
+    try:
+        risky_operation()
+    except Exception as e:
+        self.nvim.err_write(f'Error: {e}\n')
+```
+</Step>
+
+<Step title="Validate Input">
+```python
+@pynvim.command('ValidatedCommand', nargs='1', sync=True)
+def validated_command(self, args):
+    if not args or not args[0]:
+        self.nvim.err_write('Argument required\n')
+        return
+    
+    filename = args[0]
+    if not os.path.exists(filename):
+        self.nvim.err_write(f'File not found: {filename}\n')
+        return
+    
+    process_file(filename)
+```
+</Step>
+
+<Step title="Optimize RPC Calls">
+```python
+# Bad: Multiple RPC calls
+for line_num in range(100):
+    line = self.nvim.current.buffer[line_num]
+    process(line)
+
+# Good: Single RPC call
+lines = self.nvim.current.buffer[:]
+for line in lines:
+    process(line)
+```
+</Step>
+</Steps>
+
+## Debugging Remote Plugins
+
+### Enable Logging
+
+```vim
+" Set log level
+let g:python3_host_prog = '/usr/bin/python3'
+let $NVIM_PYTHON_LOG_FILE = '/tmp/nvim_python.log'
+let $NVIM_PYTHON_LOG_LEVEL = 'DEBUG'
+```
+
+### Check Plugin Host
+
+```vim
+" Check if host is running
+:checkhealth provider
+
+" Manually start host for debugging
+:let chan = jobstart(['python3', '-m', 'pynvim'], {'rpc': v:true})
+```
+
+### Debug with Print Statements
+
+```python
+@pynvim.command('Debug')
+def debug(self):
+    # Output goes to stderr/log file
+    import sys
+    print('Debug info', file=sys.stderr)
+    
+    # Output to Neovim
+    self.nvim.out_write('Debug: visible in Neovim\n')
+```
+
+## Plugin Hosts
+
+Neovim includes built-in hosts for:
+
+- **Python**: `python3 -m pynvim`
+- **Ruby**: `neovim-ruby-host`
+- **Node.js**: `neovim-node-host`
+
+Set custom hosts:
+
+```vim
+" In init.lua
+vim.g.python3_host_prog = '/usr/bin/python3'
+vim.g.ruby_host_prog = '/usr/bin/ruby'
+vim.g.node_host_prog = '/usr/bin/node'
+```
+
+## Performance Considerations
+
+<Warning>
+Remote plugins have RPC overhead. For performance-critical operations:
+- Batch API calls
+- Use Lua plugins when possible
+- Profile and optimize hot paths
+</Warning>
+
+### Batch Operations
+
+```python
+# Bad: Many RPC calls
+for i in range(1000):
+    self.nvim.command(f'echo "{i}"')
+
+# Good: Single call
+commands = '\n'.join(f'echo "{i}"' for i in range(1000))
+self.nvim.command(commands)
+```
+
+## Resources
+
+- **RPC Documentation**: `:help rpc`
+- **Python Client**: [pynvim](https://github.com/neovim/pynvim)
+- **Node.js Client**: [node-client](https://github.com/neovim/node-client)
+- **Ruby Client**: [neovim-ruby](https://github.com/neovim/neovim-ruby)
+- **Go Client**: [go-client](https://github.com/neovim/go-client)
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="API Reference" icon="book" href="/api">
+    Complete API documentation
+  </Card>
+  <Card title="Plugin Architecture" icon="diagram-project" href="/plugins/plugin-architecture">
+    Design patterns and best practices
+  </Card>
+</CardGroup>

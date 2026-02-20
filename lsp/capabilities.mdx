@@ -1,0 +1,429 @@
+---
+title: LSP Capabilities
+description: Understanding and configuring client and server capabilities
+---
+
+Capabilities define what features the LSP client and server support. The client advertises its capabilities during initialization, and the server responds with its own capabilities.
+
+## Client Capabilities
+
+Client capabilities tell the server what features Neovim supports.
+
+### Default Capabilities
+
+Neovim provides a default set of client capabilities:
+
+```lua
+local capabilities = vim.lsp.protocol.make_client_capabilities()
+print(vim.inspect(capabilities))
+```
+
+Default capabilities include:
+
+- **Position encodings**: `utf-8`, `utf-16`, `utf-32`
+- **Text document synchronization**: incremental and full
+- **Completion**: with snippet support, documentation, and resolve
+- **Hover**: with markdown support
+- **Signature help**: with parameter documentation
+- **Diagnostics**: with tags, related information, and pull model
+- **Semantic tokens**: full range of token types and modifiers
+- **Inlay hints**: with resolve support
+- **Code actions**: with resolve and data support
+- **Folding ranges**: for code folding
+- **Document symbols**: for outline and navigation
+
+### Extending Capabilities
+
+Add or modify capabilities when configuring a server:
+
+```lua
+local capabilities = vim.lsp.protocol.make_client_capabilities()
+
+-- Enable snippet support
+capabilities.textDocument.completion.completionItem.snippetSupport = true
+
+-- Enable resolve support for additional text edits
+capabilities.textDocument.completion.completionItem.resolveSupport = {
+  properties = { 'documentation', 'detail', 'additionalTextEdits' },
+}
+
+vim.lsp.start({
+  name = 'my-server',
+  cmd = { 'language-server' },
+  capabilities = capabilities,
+})
+```
+
+### Common Capability Patterns
+
+<Accordion title="Snippet Support">
+  Required for servers that provide snippet completions:
+  
+  ```lua
+  capabilities.textDocument.completion.completionItem.snippetSupport = true
+  ```
+</Accordion>
+
+<Accordion title="Semantic Tokens">
+  Enable multiline token support:
+  
+  ```lua
+  capabilities.textDocument.semanticTokens.multilineTokenSupport = true
+  ```
+</Accordion>
+
+<Accordion title="Workspace Folders">
+  Support for multi-root workspaces:
+  
+  ```lua
+  capabilities.workspace.workspaceFolders = true
+  ```
+</Accordion>
+
+<Accordion title="Dynamic Registration">
+  Allow server to register capabilities after initialization:
+  
+  ```lua
+  capabilities.textDocument.codeAction.dynamicRegistration = true
+  capabilities.textDocument.formatting.dynamicRegistration = true
+  ```
+</Accordion>
+
+## Server Capabilities
+
+Server capabilities describe what features the language server provides.
+
+### Accessing Server Capabilities
+
+After initialization, server capabilities are available on the client:
+
+```lua
+local client = vim.lsp.get_clients({ name = 'lua_ls' })[1]
+if client then
+  print(vim.inspect(client.server_capabilities))
+end
+```
+
+### Common Server Capabilities
+
+<ResponseField name="textDocumentSync" type="integer|table">
+  How text documents are synced (None=0, Full=1, Incremental=2)
+</ResponseField>
+
+<ResponseField name="completionProvider" type="table">
+  Completion support with trigger characters and resolve options
+</ResponseField>
+
+<ResponseField name="hoverProvider" type="boolean|table">
+  Hover information support
+</ResponseField>
+
+<ResponseField name="signatureHelpProvider" type="table">
+  Signature help with trigger characters
+</ResponseField>
+
+<ResponseField name="definitionProvider" type="boolean|table">
+  Go-to-definition support
+</ResponseField>
+
+<ResponseField name="referencesProvider" type="boolean|table">
+  Find references support
+</ResponseField>
+
+<ResponseField name="documentFormattingProvider" type="boolean|table">
+  Full document formatting
+</ResponseField>
+
+<ResponseField name="documentRangeFormattingProvider" type="boolean|table">
+  Range formatting support
+</ResponseField>
+
+<ResponseField name="codeActionProvider" type="boolean|table">
+  Code actions with optional kinds and resolve support
+</ResponseField>
+
+<ResponseField name="renameProvider" type="boolean|table">
+  Rename symbol support with optional prepare support
+</ResponseField>
+
+<ResponseField name="semanticTokensProvider" type="table">
+  Semantic highlighting configuration
+</ResponseField>
+
+<ResponseField name="inlayHintProvider" type="boolean|table">
+  Inlay hints with resolve support
+</ResponseField>
+
+### Checking Capabilities
+
+Use `supports_method()` to check if a server supports a feature:
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    local bufnr = args.buf
+    
+    -- Conditional keymaps based on capabilities
+    if client:supports_method('textDocument/formatting') then
+      vim.keymap.set('n', '<leader>f', function()
+        vim.lsp.buf.format({ async = true })
+      end, { buffer = bufnr, desc = 'Format document' })
+    end
+    
+    if client:supports_method('textDocument/rangeFormatting') then
+      vim.keymap.set('v', '<leader>f', function()
+        vim.lsp.buf.format({ async = true })
+      end, { buffer = bufnr, desc = 'Format range' })
+    end
+    
+    if client:supports_method('textDocument/rename') then
+      vim.keymap.set('n', '<leader>rn', vim.lsp.buf.rename, {
+        buffer = bufnr,
+        desc = 'Rename symbol',
+      })
+    end
+    
+    if client:supports_method('textDocument/codeAction') then
+      vim.keymap.set({ 'n', 'v' }, '<leader>ca', vim.lsp.buf.code_action, {
+        buffer = bufnr,
+        desc = 'Code action',
+      })
+    end
+  end,
+})
+```
+
+## Dynamic Capabilities
+
+Some servers register capabilities dynamically after initialization.
+
+### Dynamic Registration
+
+Servers can register new capabilities at runtime:
+
+```lua
+-- Handle dynamic capability registration
+local original_handler = vim.lsp.handlers['client/registerCapability']
+vim.lsp.handlers['client/registerCapability'] = function(err, result, ctx)
+  local client = vim.lsp.get_client_by_id(ctx.client_id)
+  
+  -- Process new capabilities
+  for _, registration in ipairs(result.registrations) do
+    print('Registered:', registration.method)
+    
+    if registration.method == 'textDocument/formatting' then
+      -- Server now supports formatting
+      for bufnr in pairs(client.attached_buffers) do
+        vim.keymap.set('n', '<leader>f', vim.lsp.buf.format, {
+          buffer = bufnr,
+          desc = 'Format document',
+        })
+      end
+    end
+  end
+  
+  -- Call original handler
+  return original_handler(err, result, ctx)
+end
+```
+
+### Dynamic Capability Fields
+
+Access dynamically registered capabilities:
+
+```lua
+local client = vim.lsp.get_clients({ name = 'rust_analyzer' })[1]
+if client then
+  print(vim.inspect(client.dynamic_capabilities))
+end
+```
+
+## Capability-Based Features
+
+Neovim provides capability-based features that are enabled when supported by the server.
+
+### Capability Enable/Disable
+
+Some features can be explicitly enabled or disabled:
+
+```lua
+-- Enable inlay hints for a buffer
+vim.lsp.inlay_hint.enable(true, { bufnr = 0 })
+
+-- Disable codelens
+vim.lsp.codelens.enable(false)
+
+-- Enable semantic tokens globally
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    if client:supports_method('textDocument/semanticTokens/full') then
+      -- Semantic tokens are enabled by default
+    end
+  end,
+})
+```
+
+### Capability Classes
+
+Neovim uses capability classes to manage feature state:
+
+<CodeGroup>
+```lua Codelens
+-- Check if enabled
+if vim.lsp.codelens.is_enabled() then
+  vim.lsp.codelens.refresh()
+end
+
+-- Enable for specific buffer
+vim.lsp.codelens.enable(true, { bufnr = 0 })
+```
+
+```lua Inlay Hints
+-- Toggle inlay hints
+vim.keymap.set('n', '<leader>ih', function()
+  vim.lsp.inlay_hint.enable(not vim.lsp.inlay_hint.is_enabled())
+end)
+```
+
+```lua Document Color
+-- Disable document colors on attach
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    vim.lsp.document_color.enable(false, args.buf)
+  end,
+})
+```
+</CodeGroup>
+
+## Per-Server Capabilities
+
+Different servers have different capabilities. Common examples:
+
+<Tabs>
+  <Tab title="lua_ls">
+    ```lua
+    {
+      textDocumentSync = 2,  -- Incremental
+      completionProvider = {
+        triggerCharacters = { '.', ':' },
+        resolveProvider = true,
+      },
+      hoverProvider = true,
+      signatureHelpProvider = {
+        triggerCharacters = { '(', ',' },
+      },
+      definitionProvider = true,
+      referencesProvider = true,
+      documentFormattingProvider = true,
+      semanticTokensProvider = {
+        full = true,
+        range = false,
+      },
+      codeActionProvider = {
+        codeActionKinds = { 'quickfix', 'refactor' },
+        resolveProvider = true,
+      },
+    }
+    ```
+  </Tab>
+  <Tab title="rust_analyzer">
+    ```lua
+    {
+      textDocumentSync = 2,
+      completionProvider = {
+        triggerCharacters = { ':', '.', '>' },
+        resolveProvider = true,
+      },
+      hoverProvider = true,
+      inlayHintProvider = {
+        resolveProvider = true,
+      },
+      codeActionProvider = {
+        codeActionKinds = {
+          'quickfix',
+          'refactor',
+          'refactor.extract',
+          'refactor.inline',
+        },
+      },
+      codeLensProvider = {
+        resolveProvider = true,
+      },
+    }
+    ```
+  </Tab>
+  <Tab title="ts_ls">
+    ```lua
+    {
+      textDocumentSync = 2,
+      completionProvider = {
+        triggerCharacters = { '.', '"', "'", '/', '@', '<' },
+      },
+      hoverProvider = true,
+      signatureHelpProvider = {
+        triggerCharacters = { '(', ',', '<' },
+      },
+      definitionProvider = true,
+      referencesProvider = true,
+      documentFormattingProvider = false,  -- Use prettier instead
+      renameProvider = {
+        prepareProvider = true,
+      },
+      codeActionProvider = true,
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Debugging Capabilities
+
+Inspect capabilities to troubleshoot issues:
+
+```lua
+-- View all client capabilities
+vim.api.nvim_create_user_command('LspCapabilities', function()
+  local clients = vim.lsp.get_clients({ bufnr = 0 })
+  
+  if #clients == 0 then
+    print('No LSP clients attached')
+    return
+  end
+  
+  for _, client in ipairs(clients) do
+    print('Client:', client.name)
+    print('Server capabilities:', vim.inspect(client.server_capabilities))
+    print('Client capabilities:', vim.inspect(client.capabilities))
+    print('---')
+  end
+end, {})
+
+-- Check specific capability
+vim.api.nvim_create_user_command('LspCheckMethod', function(opts)
+  local method = opts.args
+  local clients = vim.lsp.get_clients({ bufnr = 0 })
+  
+  for _, client in ipairs(clients) do
+    local supported = client:supports_method(method)
+    print(string.format('%s: %s', client.name, supported and 'yes' or 'no'))
+  end
+end, { nargs = 1 })
+```
+
+## See Also
+
+<CardGroup cols={2}>
+  <Card title="Client" icon="server" href="/lsp/client">
+    LSP client lifecycle and methods
+  </Card>
+  <Card title="Configuration" icon="gear" href="/lsp/configuration">
+    Configure LSP servers
+  </Card>
+  <Card title="Protocol" icon="network-wired" href="/lsp/protocol">
+    LSP protocol constants
+  </Card>
+  <Card title="Handlers" icon="webhook" href="/lsp/handlers">
+    Request and notification handlers
+  </Card>
+</CardGroup>

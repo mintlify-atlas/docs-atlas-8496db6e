@@ -1,0 +1,186 @@
+---
+title: RPC API Overview
+description: Learn about Neovim's powerful RPC API for programmatic control
+---
+
+Neovim exposes a powerful API that can be used by plugins and external processes via RPC, Lua, and Vimscript. The RPC API is the main way to control Nvim programmatically from external applications.
+
+## What is the RPC API?
+
+The RPC (Remote Procedure Call) API allows external processes to:
+
+- Call any API function
+- Listen for events
+- Receive remote calls from Nvim
+
+Applications can also embed libnvim to work with the C API directly.
+
+## Key Features
+
+<CardGroup cols={2}>
+  <Card title="Remote Control" icon="signal">
+    Control Nvim programmatically from any language that supports MessagePack-RPC
+  </Card>
+  <Card title="Event Streaming" icon="bolt">
+    Subscribe to UI events, buffer updates, and other notifications
+  </Card>
+  <Card title="Language Agnostic" icon="globe">
+    Use from Python, Ruby, JavaScript, and many other languages
+  </Card>
+  <Card title="Bidirectional" icon="arrow-right-arrow-left">
+    Both client and Nvim can call functions on each other
+  </Card>
+</CardGroup>
+
+## Common Use Cases
+
+Many clients use the API:
+
+- **User interfaces (GUIs)**: Build custom graphical frontends for Neovim
+- **Remote plugins**: Extend Nvim with plugins written in any language
+- **Automation scripts**: Tools like [neovim-remote](https://github.com/mhinz/neovim-remote) for controlling Nvim instances
+- **IDE integrations**: Embed Nvim in other development tools
+
+<Note>
+The RPC API is like a more powerful version of Vim's "clientserver" feature.
+</Note>
+
+## API Access Methods
+
+There are three primary ways to access the Nvim API:
+
+### 1. RPC (Remote Procedure Call)
+
+Connect to Nvim over a socket or pipe using MessagePack-RPC protocol.
+
+```python
+from pynvim import attach
+nvim = attach('socket', path='/path/to/nvim.sock')
+nvim.command('echo "Hello from Python!"')
+```
+
+### 2. Lua
+
+Call API functions directly from Lua code within Nvim.
+
+```lua
+vim.api.nvim_command('echo "Hello from Lua!"')
+vim.api.nvim_buf_set_lines(0, 0, 1, false, {'New first line'})
+```
+
+### 3. Vimscript
+
+Use API functions from Vimscript using the `nvim_` prefix.
+
+```vim
+call nvim_command('echo "Hello from Vimscript!"')
+call nvim_buf_set_lines(0, 0, 1, v:false, ['New first line'])
+```
+
+## API Structure
+
+API functions are organized into categories:
+
+- **Global functions**: `nvim_*` - General Nvim operations
+- **Buffer functions**: `nvim_buf_*` - Buffer manipulation
+- **Window functions**: `nvim_win_*` - Window management
+- **Tabpage functions**: `nvim_tabpage_*` - Tab page control
+- **UI functions**: `nvim_ui_*` - UI event handling
+
+## API Metadata
+
+Nvim exposes its API metadata, which includes:
+
+- `version` - Nvim version and API level
+- `functions` - API function signatures with type information
+- `ui_events` - UI event signatures
+- `types` - Custom handle types (Buffer, Window, Tabpage)
+- `error_types` - Possible error types
+
+You can discover the API dynamically:
+
+<CodeGroup>
+```vim Vimscript
+:lua vim.print(vim.fn.api_info())
+```
+
+```bash Command Line
+nvim --api-info | python -c 'import msgpack, sys, yaml; yaml.dump(msgpack.unpackb(sys.stdin.buffer.read()), sys.stdout)'
+```
+
+```python Python
+from pynvim import attach
+nvim = attach('socket', path='/path/to/nvim.sock')
+api_info = nvim.call('nvim_get_api_info')
+```
+</CodeGroup>
+
+## API Types
+
+The Nvim C API defines custom types for all function parameters:
+
+| API Type | C Type | Description |
+|----------|--------|-------------|
+| Nil | - | Null value |
+| Boolean | `bool` | True or false |
+| Integer | `int64_t` | Signed 64-bit integer |
+| Float | `double` | IEEE 754 double precision |
+| String | `{char* data, size_t size}` | Byte string |
+| Array | `kvec` | List of objects |
+| Dict | `kvec` | Map of key-value pairs |
+| Object | any | Any of the above types |
+
+### Special Types (MessagePack EXT)
+
+These are opaque integer handles for Nvim objects:
+
+- **Buffer**: Buffer handle (maps to buffer number)
+- **Window**: Window handle (maps to window ID)
+- **Tabpage**: Tabpage handle (maps to internal handle)
+
+<Warning>
+These types are mutually incompatible. A Buffer may be passed as an integer but not as a Window or Tabpage.
+</Warning>
+
+## Indexing Convention
+
+Most API functions use **0-based indices**, and ranges are **end-exclusive**:
+
+```python
+# Get lines 0-4 (5 lines total)
+lines = nvim.buf_get_lines(buffer, 0, 5, False)
+
+# -1 denotes the last line/column
+all_lines = nvim.buf_get_lines(buffer, 0, -1, False)
+```
+
+<Note>
+**Exception**: Some "mark-like" functions use 1-based line indexing:
+- `nvim_get_mark()`
+- `nvim_buf_get_mark()`
+- `nvim_win_get_cursor()`
+- `nvim_win_set_cursor()`
+</Note>
+
+## API Contract
+
+Nvim follows a strict API contract for stability:
+
+- New functions and events may be added
+- Function signatures will NOT change after release
+- Map/list parameters may be extended with new optional fields
+- Deprecated functions will not be removed until Nvim 2.0
+- "Private" interfaces (undocumented, `nvim__*` functions) are not covered
+
+This enables **versionless evolution** where old clients continue working with new Nvim versions.
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Connecting to Neovim" icon="link" href="/rpc-api/connecting">
+    Learn how to establish RPC connections
+  </Card>
+  <Card title="MessagePack-RPC Protocol" icon="code" href="/rpc-api/msgpack-rpc">
+    Understand the underlying protocol
+  </Card>
+</CardGroup>

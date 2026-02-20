@@ -1,0 +1,509 @@
+---
+title: Semantic Tokens
+description: Enhanced syntax highlighting using LSP semantic information
+---
+
+Semantic tokens provide advanced syntax highlighting based on semantic analysis from language servers. Unlike traditional syntax highlighting (which uses regex patterns), semantic tokens understand your code's structure and provide accurate, context-aware highlighting.
+
+## Overview
+
+Semantic tokens offer:
+- Accurate highlighting based on semantic analysis
+- Type-aware coloring (distinguish variables, functions, types)
+- Modifier-based styling (readonly, static, deprecated, etc.)
+- Support for language-specific token types
+- Incremental updates via delta tokens
+
+<Note>
+Semantic highlighting is enabled by default and complements (doesn't replace) Treesitter syntax highlighting.
+</Note>
+
+## How It Works
+
+The LSP server analyzes your code and provides tokens with:
+1. **Token type**: What the symbol represents (function, variable, class, etc.)
+2. **Modifiers**: Additional properties (static, readonly, deprecated, etc.)
+3. **Position**: Exact location in the document
+
+Neovim applies highlights using these patterns:
+- `@lsp.type.<type>.<filetype>` for the token type
+- `@lsp.mod.<modifier>.<filetype>` for each modifier
+- `@lsp.typemod.<type>.<modifier>.<filetype>` for combined type+modifier
+
+## Standard Token Types
+
+LSP defines these standard token types:
+
+```text
+namespace    - Namespace, module, or package
+type         - Type names
+class        - Class names
+enum         - Enumeration names
+interface    - Interface names
+struct       - Struct names
+typeParameter- Type parameters (generics)
+parameter    - Function parameters
+variable     - Variables
+property     - Object properties/fields
+enumMember   - Enum members
+event        - Event names
+function     - Functions
+method       - Class methods
+macro        - Macros
+keyword      - Language keywords
+modifier     - Modifiers (public, static, etc.)
+comment      - Comments
+string       - String literals
+number       - Number literals
+regexp       - Regular expressions
+operator     - Operators
+decorator    - Decorators/annotations
+```
+
+## Standard Modifiers
+
+```text
+declaration     - Symbol declarations
+definition      - Symbol definitions
+readonly        - Immutable/const symbols
+static          - Static members
+deprecated      - Deprecated symbols
+abstract        - Abstract members
+async           - Async functions
+modification    - Modified variables
+documentation   - Documentation comments
+defaultLibrary  - Standard library symbols
+```
+
+## Customizing Highlights
+
+### Basic Customization
+
+Define custom colors for token types:
+
+```lua
+vim.api.nvim_set_hl(0, '@lsp.type.function', { fg = '#C586C0' })
+vim.api.nvim_set_hl(0, '@lsp.type.variable', { fg = '#9CDCFE' })
+vim.api.nvim_set_hl(0, '@lsp.type.parameter', { fg = '#9CDCFE', italic = true })
+vim.api.nvim_set_hl(0, '@lsp.type.class', { fg = '#4EC9B0' })
+```
+
+### Filetype-Specific Highlights
+
+Customize highlighting per language:
+
+<CodeGroup>
+
+```lua title="Lua-specific"
+vim.api.nvim_set_hl(0, '@lsp.type.function.lua', { fg = '#DCDCAA' })
+vim.api.nvim_set_hl(0, '@lsp.type.variable.lua', { fg = '#9CDCFE' })
+```
+
+```lua title="Rust-specific"
+vim.api.nvim_set_hl(0, '@lsp.type.struct.rust', { fg = '#4EC9B0' })
+vim.api.nvim_set_hl(0, '@lsp.type.enum.rust', { fg = '#4EC9B0' })
+vim.api.nvim_set_hl(0, '@lsp.type.macro.rust', { fg = '#C586C0' })
+```
+
+```lua title="TypeScript-specific"
+vim.api.nvim_set_hl(0, '@lsp.type.interface.typescript', { fg = '#4EC9B0' })
+vim.api.nvim_set_hl(0, '@lsp.type.type.typescript', { fg = '#4EC9B0' })
+```
+
+</CodeGroup>
+
+### Modifier Highlights
+
+Style tokens based on modifiers:
+
+```lua
+-- Deprecated symbols
+vim.api.nvim_set_hl(0, '@lsp.mod.deprecated', { strikethrough = true })
+
+-- Readonly/const
+vim.api.nvim_set_hl(0, '@lsp.mod.readonly', { italic = true })
+
+-- Static members
+vim.api.nvim_set_hl(0, '@lsp.mod.static', { bold = true })
+
+-- Async functions
+vim.api.nvim_set_hl(0, '@lsp.mod.async', { fg = '#C586C0', italic = true })
+```
+
+### Combined Type and Modifier
+
+Highlight specific combinations:
+
+```lua
+-- Async functions
+vim.api.nvim_set_hl(0, '@lsp.typemod.function.async.typescript', {
+  fg = '#C586C0',
+  italic = true
+})
+
+-- Readonly properties
+vim.api.nvim_set_hl(0, '@lsp.typemod.property.readonly', {
+  fg = '#4FC1FF',
+  italic = true
+})
+
+-- Static methods
+vim.api.nvim_set_hl(0, '@lsp.typemod.method.static', {
+  fg = '#DCDCAA',
+  bold = true
+})
+```
+
+## Disabling Semantic Tokens
+
+### Globally
+
+```lua
+vim.lsp.semantic_tokens.enable(false)
+```
+
+### Per Buffer
+
+```lua
+vim.lsp.semantic_tokens.enable(false, { bufnr = 0 })
+```
+
+### Per Client
+
+Disable for a specific language server:
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    
+    if client.name == 'ts_ls' then
+      client.server_capabilities.semanticTokensProvider = nil
+    end
+  end
+})
+```
+
+### Selectively Hide Tokens
+
+Hide specific token types:
+
+```lua
+-- Hide all function semantic tokens
+vim.api.nvim_set_hl(0, '@lsp.type.function', {})
+
+-- Hide all semantic highlights
+vim.api.nvim_create_autocmd('ColorScheme', {
+  callback = function()
+    for _, group in ipairs(vim.fn.getcompletion('@lsp', 'highlight')) do
+      vim.api.nvim_set_hl(0, group, {})
+    end
+  end
+})
+```
+
+## Inspecting Tokens
+
+### View Token Under Cursor
+
+Use `:Inspect` to see highlight groups:
+
+```vim
+:Inspect
+```
+
+This shows all highlights at the cursor position, including semantic tokens.
+
+### Get Tokens Programmatically
+
+```lua
+local tokens = vim.lsp.semantic_tokens.get_at_pos()
+
+if tokens then
+  for _, token in ipairs(tokens) do
+    print(string.format(
+      'Type: %s, Modifiers: %s',
+      token.type,
+      vim.inspect(token.modifiers)
+    ))
+  end
+end
+```
+
+## Advanced Customization
+
+### Custom Highlighting with LspTokenUpdate
+
+Modify tokens as they're applied:
+
+```lua
+vim.api.nvim_create_autocmd('LspTokenUpdate', {
+  callback = function(args)
+    local token = args.data.token
+    local client_id = args.data.client_id
+    
+    -- Custom highlight for mutable variables
+    if token.type == 'variable' and not token.modifiers.readonly then
+      vim.lsp.semantic_tokens.highlight_token(
+        token,
+        args.buf,
+        client_id,
+        'MyMutableVariable',
+        { priority = vim.hl.priorities.semantic_tokens + 3 }
+      )
+    end
+  end
+})
+
+-- Define the custom highlight
+vim.api.nvim_set_hl(0, 'MyMutableVariable', {
+  fg = '#FF6B6B',
+  underline = true
+})
+```
+
+### Conditional Token Highlighting
+
+```lua
+vim.api.nvim_create_autocmd('LspTokenUpdate', {
+  callback = function(args)
+    local token = args.data.token
+    
+    -- Highlight TODO/FIXME in comments
+    if token.type == 'comment' then
+      local bufnr = args.buf
+      local line = vim.api.nvim_buf_get_lines(
+        bufnr,
+        token.line,
+        token.line + 1,
+        false
+      )[1]
+      
+      if line and line:match('TODO') then
+        vim.lsp.semantic_tokens.highlight_token(
+          token,
+          bufnr,
+          args.data.client_id,
+          'TodoComment'
+        )
+      end
+    end
+  end
+})
+```
+
+## Performance
+
+### Force Refresh
+
+Manually refresh semantic tokens:
+
+```lua
+vim.lsp.semantic_tokens.force_refresh(0)  -- Current buffer
+vim.lsp.semantic_tokens.force_refresh()   -- All buffers
+```
+
+### Debouncing
+
+Semantic tokens automatically debounce updates (default: 200ms). Adjust for your needs:
+
+```lua
+-- This is done automatically, but you can customize:
+vim.lsp.semantic_tokens._start(bufnr, client_id, 300)  -- 300ms debounce
+```
+
+## Delta Tokens
+
+<Note>
+Servers supporting `textDocument/semanticTokens/full/delta` send only changes, improving performance in large files.
+</Note>
+
+Delta support is automatic. Check if a server supports it:
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    local supports_delta = client:supports_method(
+      'textDocument/semanticTokens/full/delta'
+    )
+    print('Delta tokens:', supports_delta)
+  end
+})
+```
+
+## Language-Specific Examples
+
+### Rust
+
+```rust
+// Token types in Rust:
+struct Point {      // @lsp.type.struct
+    x: f64,        // @lsp.type.property
+    y: f64,
+}
+
+impl Point {        // @lsp.type.struct
+    pub fn new() { // @lsp.type.method + @lsp.mod.public
+        // ...
+    }
+}
+
+const MAX: i32 = 100; // @lsp.type.variable + @lsp.mod.readonly
+```
+
+### TypeScript
+
+```typescript
+// Token types in TypeScript:
+interface User {         // @lsp.type.interface
+  readonly id: number;  // @lsp.type.property + @lsp.mod.readonly
+  name: string;
+}
+
+class UserService {     // @lsp.type.class
+  static async fetch()  // @lsp.type.method + @lsp.mod.static + @lsp.mod.async
+    : Promise<User> {
+    // ...
+  }
+}
+
+// @deprecated
+function oldFunc() {}   // @lsp.type.function + @lsp.mod.deprecated
+```
+
+### Python
+
+```python
+# Token types in Python:
+class Calculator:          # @lsp.type.class
+    PI = 3.14159          # @lsp.type.variable + @lsp.mod.readonly
+    
+    def __init__(self):   # @lsp.type.method
+        self._value = 0   # @lsp.type.property
+    
+    @staticmethod         # @lsp.type.decorator
+    def add(a, b):        # @lsp.type.method + @lsp.mod.static
+        return a + b
+```
+
+## Troubleshooting
+
+### Check Server Support
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    
+    print('Semantic tokens:', client:supports_method(
+      'textDocument/semanticTokens/full'
+    ))
+    print('Range tokens:', client:supports_method(
+      'textDocument/semanticTokens/range'
+    ))
+    print('Delta tokens:', client:supports_method(
+      'textDocument/semanticTokens/full/delta'
+    ))
+  end
+})
+```
+
+### Debug Token Legend
+
+View available token types and modifiers:
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    local legend = client.server_capabilities.semanticTokensProvider.legend
+    
+    print('Token types:', vim.inspect(legend.tokenTypes))
+    print('Token modifiers:', vim.inspect(legend.tokenModifiers))
+  end
+})
+```
+
+### Tokens Not Appearing
+
+1. Verify semantic tokens are enabled:
+```lua
+print(vim.lsp.semantic_tokens.is_enabled())
+```
+
+2. Check for conflicting highlights:
+```lua
+-- View all highlights at cursor
+vim.cmd('Inspect')
+```
+
+3. Ensure highlight groups are defined:
+```vim
+:hi @lsp.type.function
+```
+
+## API Reference
+
+### vim.lsp.semantic_tokens.enable()
+
+Enable or disable semantic tokens.
+
+```lua
+vim.lsp.semantic_tokens.enable(enable, filter)
+```
+
+**Parameters:**
+- `enable` (boolean|nil): `true`/`nil` to enable, `false` to disable
+- `filter` (table|nil):
+  - `bufnr` (integer): Buffer number
+  - `client_id` (integer): Client ID
+
+### vim.lsp.semantic_tokens.get_at_pos()
+
+Get semantic tokens at position.
+
+```lua
+local tokens = vim.lsp.semantic_tokens.get_at_pos(bufnr, row, col)
+```
+
+**Parameters:**
+- `bufnr` (integer|nil): Buffer number (0 for current)
+- `row` (integer|nil): 0-indexed row
+- `col` (integer|nil): 0-indexed column
+
+**Returns:** Array of token objects
+
+### vim.lsp.semantic_tokens.highlight_token()
+
+Apply custom highlight to a token.
+
+```lua
+vim.lsp.semantic_tokens.highlight_token(token, bufnr, client_id, hl_group, opts)
+```
+
+**Parameters:**
+- `token` (table): Token from LspTokenUpdate
+- `bufnr` (integer): Buffer number
+- `client_id` (integer): Client ID
+- `hl_group` (string): Highlight group name
+- `opts` (table|nil):
+  - `priority` (integer): Highlight priority
+
+### vim.lsp.semantic_tokens.force_refresh()
+
+Force refresh semantic tokens.
+
+```lua
+vim.lsp.semantic_tokens.force_refresh(bufnr)
+```
+
+**Parameters:**
+- `bufnr` (integer|nil): Buffer to refresh (nil for all)
+
+## Related
+
+- [Inlay Hints](/lsp/inlay-hints) - Type annotations and parameter hints
+- [Diagnostics](/lsp/diagnostics) - Error and warning diagnostics
+- [Treesitter Highlighting](https://neovim.io/doc/user/treesitter.html#treesitter-highlight)
+- [LSP Protocol - Semantic Tokens](https://microsoft.github.io/language-server-protocol/specifications/specification-current/#textDocument_semanticTokens)

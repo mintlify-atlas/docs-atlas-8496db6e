@@ -1,0 +1,365 @@
+---
+title: vim.diagnostic
+description: Framework for displaying errors and warnings from external tools
+---
+
+Nvim provides a framework for displaying errors or warnings from external tools, known as "diagnostics". These diagnostics can come from linters, LSP servers, or any other source.
+
+## Overview
+
+The diagnostic framework extends existing error handling functionality like the quickfix list. It provides:
+
+- **Multiple display handlers**: virtual text, signs, underlines, floating windows
+- **Namespace-based organization**: Each diagnostic source gets its own namespace
+- **Flexible configuration**: Global, per-namespace, and ephemeral settings
+- **Severity levels**: ERROR, WARN, INFO, HINT
+
+## Quickstart for Producers
+
+If you're creating a diagnostic producer (e.g., a linter plugin):
+
+1. Create a named namespace with `nvim_create_namespace()` (anonymous namespaces won't work)
+2. (Optional) Configure options with `vim.diagnostic.config()`
+3. Generate your diagnostics
+4. Set diagnostics with `vim.diagnostic.set()`
+5. Repeat from step 3
+
+```lua
+local ns = vim.api.nvim_create_namespace('my_linter')
+
+-- Configure display options for this namespace
+vim.diagnostic.config({
+    virtual_text = true,
+    signs = true,
+}, ns)
+
+-- Set diagnostics
+vim.diagnostic.set(ns, bufnr, {
+    {
+        lnum = 0,
+        col = 5,
+        message = 'Variable not used',
+        severity = vim.diagnostic.severity.WARN,
+    },
+})
+```
+
+## Core Functions
+
+### vim.diagnostic.set()
+
+Set diagnostics for a given namespace and buffer.
+
+<ParamField path="namespace" type="integer" required>
+  The diagnostic namespace
+</ParamField>
+
+<ParamField path="bufnr" type="integer" required>
+  Buffer number
+</ParamField>
+
+<ParamField path="diagnostics" type="table[]" required>
+  List of diagnostic objects
+  
+  <ParamField path="lnum" type="integer" required>
+    Starting line (0-indexed)
+  </ParamField>
+  
+  <ParamField path="col" type="integer" default="0">
+    Starting column (0-indexed)
+  </ParamField>
+  
+  <ParamField path="end_lnum" type="integer">
+    Ending line (0-indexed). Defaults to `lnum`
+  </ParamField>
+  
+  <ParamField path="end_col" type="integer">
+    Ending column (0-indexed). Defaults to `col`
+  </ParamField>
+  
+  <ParamField path="severity" type="integer" default="ERROR">
+    One of `vim.diagnostic.severity.{ERROR,WARN,INFO,HINT}`
+  </ParamField>
+  
+  <ParamField path="message" type="string" required>
+    The diagnostic message
+  </ParamField>
+  
+  <ParamField path="source" type="string">
+    The source of the diagnostic (e.g., "eslint")
+  </ParamField>
+  
+  <ParamField path="code" type="string|integer">
+    Diagnostic code (e.g., "E501")
+  </ParamField>
+</ParamField>
+
+<ParamField path="opts" type="table">
+  Display options (see `vim.diagnostic.config()`)
+</ParamField>
+
+---
+
+### vim.diagnostic.get()
+
+Get current diagnostics. Modifying the returned table has no effect.
+
+<ParamField path="bufnr" type="integer">
+  Buffer number (0 for current, nil for all buffers)
+</ParamField>
+
+<ParamField path="opts" type="table">
+  Filter options
+  
+  <ParamField path="namespace" type="integer|integer[]">
+    Limit to specific namespace(s)
+  </ParamField>
+  
+  <ParamField path="lnum" type="integer">
+    Limit to diagnostics on this line
+  </ParamField>
+  
+  <ParamField path="severity" type="any">
+    Filter by severity (see Severity Filtering below)
+  </ParamField>
+</ParamField>
+
+<ResponseField name="return" type="table[]">
+  List of diagnostics with guaranteed fields: `bufnr`, `end_lnum`, `end_col`, `severity`
+</ResponseField>
+
+<CodeGroup>
+```lua Example: Get All Diagnostics
+local diagnostics = vim.diagnostic.get(0)
+for _, diag in ipairs(diagnostics) do
+    print(diag.message)
+end
+```
+
+```lua Example: Filter by Severity
+-- Get only errors
+local errors = vim.diagnostic.get(0, {
+    severity = vim.diagnostic.severity.ERROR
+})
+
+-- Get warnings and errors
+local important = vim.diagnostic.get(0, {
+    severity = {
+        vim.diagnostic.severity.ERROR,
+        vim.diagnostic.severity.WARN,
+    }
+})
+```
+</CodeGroup>
+
+---
+
+### vim.diagnostic.config()
+
+Configure diagnostic options globally or per-namespace.
+
+<ParamField path="opts" type="table">
+  Configuration options (nil to retrieve current config)
+  
+  <ParamField path="virtual_text" type="boolean|table" default="false">
+    Enable virtual text. Can be `true`, `false`, or a config table with:
+    - `severity`: Filter by severity
+    - `source`: Show source (boolean or `"if_many"`)
+    - `spacing`: Empty spaces before virtual text
+    - `prefix`: String or function to prefix diagnostics
+  </ParamField>
+  
+  <ParamField path="signs" type="boolean|table" default="true">
+    Enable signs in the sign column. Can configure:
+    - `text`: Table mapping severity to sign text
+    - `priority`: Base priority for signs
+  </ParamField>
+  
+  <ParamField path="underline" type="boolean|table" default="true">
+    Underline diagnostic ranges
+  </ParamField>
+  
+  <ParamField path="virtual_lines" type="boolean|table" default="false">
+    Show diagnostics on virtual lines below the affected line
+  </ParamField>
+  
+  <ParamField path="float" type="boolean|table" default="true">
+    Floating window configuration
+  </ParamField>
+  
+  <ParamField path="update_in_insert" type="boolean" default="false">
+    Update diagnostics in Insert mode
+  </ParamField>
+  
+  <ParamField path="severity_sort" type="boolean|table" default="false">
+    Sort by severity. Use `{reverse = true}` for reverse sort
+  </ParamField>
+</ParamField>
+
+<ParamField path="namespace" type="integer">
+  Namespace to configure (omit for global configuration)
+</ParamField>
+
+<CodeGroup>
+```lua Example: Global Configuration
+vim.diagnostic.config({
+    virtual_text = {
+        severity = { min = vim.diagnostic.severity.WARN },
+        source = "if_many",
+        prefix = '●',
+    },
+    signs = {
+        text = {
+            [vim.diagnostic.severity.ERROR] = '',
+            [vim.diagnostic.severity.WARN] = '',
+            [vim.diagnostic.severity.INFO] = '',
+            [vim.diagnostic.severity.HINT] = '',
+        },
+    },
+    update_in_insert = false,
+    severity_sort = true,
+})
+```
+
+```lua Example: Per-Namespace Configuration
+local ns = vim.api.nvim_create_namespace('strict_linter')
+
+vim.diagnostic.config({
+    virtual_text = true,
+    signs = true,
+}, ns)
+```
+</CodeGroup>
+
+---
+
+### vim.diagnostic.jump()
+
+Move to a diagnostic.
+
+<ParamField path="opts" type="table" required>
+  Jump options
+  
+  <ParamField path="count" type="integer">
+    Number of diagnostics to move. Positive moves forward, negative moves backward
+  </ParamField>
+  
+  <ParamField path="wrap" type="boolean" default="true">
+    Wrap around buffer
+  </ParamField>
+  
+  <ParamField path="severity" type="any">
+    Filter by severity
+  </ParamField>
+  
+  <ParamField path="float" type="boolean|table">
+    Show floating window after jumping
+  </ParamField>
+</ParamField>
+
+<CodeGroup>
+```lua Example: Jump to Next Error
+vim.keymap.set('n', ']e', function()
+    vim.diagnostic.jump({ count = 1, severity = vim.diagnostic.severity.ERROR })
+end)
+```
+
+```lua Example: Jump with Float
+vim.keymap.set('n', ']d', function()
+    vim.diagnostic.jump({ count = 1, float = true })
+end)
+```
+</CodeGroup>
+
+---
+
+### vim.diagnostic.open_float()
+
+Show diagnostics in a floating window.
+
+<ParamField path="opts" type="table">
+  Configuration options
+  
+  <ParamField path="scope" type="string" default="line">
+    Show diagnostics from: `"line"`, `"buffer"`, or `"cursor"`
+  </ParamField>
+  
+  <ParamField path="severity" type="any">
+    Filter by severity
+  </ParamField>
+  
+  <ParamField path="header" type="string|table">
+    Header text or `{text, highlight_group}` tuple
+  </ParamField>
+</ParamField>
+
+```lua
+-- Show diagnostics in float on cursor hold
+vim.api.nvim_create_autocmd('CursorHold', {
+    callback = function()
+        vim.diagnostic.open_float(nil, { scope = 'cursor' })
+    end,
+})
+```
+
+## Severity Filtering
+
+Many functions accept severity filters in three forms:
+
+```lua
+-- 1. Single severity
+vim.diagnostic.get(0, { severity = vim.diagnostic.severity.ERROR })
+
+-- 2. Range with min/max
+vim.diagnostic.get(0, { 
+    severity = { min = vim.diagnostic.severity.WARN } 
+})
+
+-- 3. List of severities
+vim.diagnostic.get(0, { 
+    severity = {
+        vim.diagnostic.severity.ERROR,
+        vim.diagnostic.severity.WARN,
+    }
+})
+```
+
+## Severity Levels
+
+```lua
+vim.diagnostic.severity.ERROR  -- 1
+vim.diagnostic.severity.WARN   -- 2
+vim.diagnostic.severity.INFO   -- 3
+vim.diagnostic.severity.HINT   -- 4
+```
+
+## Default Keymaps
+
+These keymaps are created automatically:
+
+- `]d` - Jump to next diagnostic
+- `[d` - Jump to previous diagnostic
+- `]D` - Jump to last diagnostic
+- `[D` - Jump to first diagnostic
+- `<C-w>d` - Show diagnostic in floating window
+
+## Integration with LSP
+
+LSP diagnostics are automatically published through the diagnostic framework:
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+    callback = function(args)
+        -- Configure diagnostics for LSP
+        vim.diagnostic.config({
+            virtual_text = true,
+            signs = true,
+        })
+        
+        -- Add custom keymaps
+        vim.keymap.set('n', 'gl', vim.diagnostic.open_float)
+        vim.keymap.set('n', '[d', function() vim.diagnostic.jump({count=-1}) end)
+        vim.keymap.set('n', ']d', function() vim.diagnostic.jump({count=1}) end)
+    end,
+})
+```

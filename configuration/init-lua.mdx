@@ -1,0 +1,279 @@
+---
+title: init.lua Configuration
+description: Setting up your Neovim configuration with init.lua
+---
+
+Your `init.lua` file is the entry point for Neovim's configuration. It runs every time Neovim starts and is where you configure options, keymaps, autocommands, and plugins.
+
+## Configuration File Location
+
+Neovim looks for your configuration in:
+
+<CodeGroup>
+```bash Unix/Linux/macOS
+~/.config/nvim/init.lua
+```
+
+```bash Windows
+~/AppData/Local/nvim/init.lua
+```
+</CodeGroup>
+
+<Note>
+You can check your config directory with `:echo stdpath('config')` in Neovim.
+</Note>
+
+## Basic Configuration Structure
+
+Here's a minimal `init.lua` template based on Neovim's official example:
+
+```lua runtime/example_init.lua
+-- Set <space> as the leader key
+-- See `:help mapleader`
+-- NOTE: Must happen before plugins are loaded (otherwise wrong leader will be used)
+vim.g.mapleader = ' '
+
+-- [[ Setting options ]] See `:h vim.o`
+-- NOTE: You can change these options as you wish!
+-- For more options, you can see `:help option-list`
+
+-- Print the line number in front of each line
+vim.o.number = true
+
+-- Use relative line numbers
+vim.o.relativenumber = true
+
+-- Sync clipboard between OS and Neovim
+vim.api.nvim_create_autocmd('UIEnter', {
+  callback = function()
+    vim.o.clipboard = 'unnamedplus'
+  end,
+})
+
+-- Case-insensitive searching UNLESS \C or capital letters in search
+vim.o.ignorecase = true
+vim.o.smartcase = true
+
+-- Highlight the line where the cursor is on
+vim.o.cursorline = true
+
+-- Minimal number of screen lines to keep above and below the cursor
+vim.o.scrolloff = 10
+
+-- Show <tab> and trailing spaces
+vim.o.list = true
+
+-- Confirm before closing unsaved buffers
+vim.o.confirm = true
+```
+
+## Configuration Organization
+
+For larger configurations, organize your setup into modules:
+
+<Steps>
+  <Step title="Create module structure">
+    ```bash
+    ~/.config/nvim/
+    ├── init.lua          # Entry point
+    ├── lua/
+    │   ├── config/
+    │   │   ├── options.lua
+    │   │   ├── keymaps.lua
+    │   │   ├── autocmds.lua
+    │   │   └── lazy.lua  # Plugin manager config
+    │   └── plugins/      # Individual plugin configs
+    ```
+  </Step>
+
+  <Step title="Load modules in init.lua">
+    ```lua
+    -- Load configuration modules
+    require('config.options')
+    require('config.keymaps')
+    require('config.autocmds')
+    require('config.lazy')  -- Plugin manager
+    ```
+  </Step>
+
+  <Step title="Create module files">
+    Each module file (e.g., `lua/config/options.lua`) contains its specific configuration:
+    ```lua
+    -- lua/config/options.lua
+    local opt = vim.opt
+
+    opt.number = true
+    opt.relativenumber = true
+    opt.expandtab = true
+    opt.shiftwidth = 2
+    opt.tabstop = 2
+    ```
+  </Step>
+</Steps>
+
+## Lua vs Vimscript
+
+While Neovim supports both Lua and Vimscript, Lua is the recommended configuration language:
+
+<CodeGroup>
+```lua Lua (Recommended)
+-- Set options
+vim.opt.number = true
+vim.opt.expandtab = true
+
+-- Define keymap
+vim.keymap.set('n', '<leader>w', ':write<CR>')
+
+-- Create autocommand
+vim.api.nvim_create_autocmd('TextYankPost', {
+  callback = function()
+    vim.hl.on_yank()
+  end,
+})
+```
+
+```vim Vimscript (Legacy)
+" Set options
+set number
+set expandtab
+
+" Define keymap
+nnoremap <leader>w :write<CR>
+
+" Create autocommand
+augroup YankHighlight
+  autocmd!
+  autocmd TextYankPost * silent! lua vim.hl.on_yank()
+augroup END
+```
+</CodeGroup>
+
+## Executing Vimscript from Lua
+
+You can still use Vimscript commands when needed:
+
+```lua
+-- Execute a single Vimscript command
+vim.cmd('colorscheme desert')
+
+-- Execute multiple commands
+vim.cmd([[
+  syntax on
+  filetype plugin indent on
+  colorscheme desert
+]])
+
+-- Or use vim.cmd.{command} syntax
+vim.cmd.colorscheme('desert')
+vim.cmd.packadd('nohlsearch')
+```
+
+## Checking Your Configuration
+
+<Steps>
+  <Step title="Verify config location">
+    ```vim
+    :echo stdpath('config')
+    ```
+  </Step>
+
+  <Step title="Reload configuration">
+    ```vim
+    :source $MYVIMRC
+    ```
+    Or restart Neovim.
+  </Step>
+
+  <Step title="Check for errors">
+    ```vim
+    :messages
+    ```
+    Shows any errors from loading your configuration.
+  </Step>
+</Steps>
+
+## Best Practices
+
+<Warning>
+**Leader Key Must Be First**
+
+Set `vim.g.mapleader` before any keymaps that use `<leader>`, otherwise they'll use the default backslash.
+</Warning>
+
+<Note>
+**Performance Tips**
+- Use `vim.schedule()` or defer settings that aren't needed at startup
+- Lazy-load plugins that aren't immediately needed
+- Profile your config with `:h profiling` if startup is slow
+</Note>
+
+### Configuration Tips
+
+1. **Comment your config**: Future you will thank you
+2. **Start minimal**: Add options as you discover needs
+3. **Test incrementally**: Add changes gradually to catch issues
+4. **Version control**: Keep your config in Git
+5. **Document key decisions**: Note why you set specific options
+
+## Example Complete Configuration
+
+From Neovim's official `example_init.lua`:
+
+```lua
+-- Set <space> as the leader key
+vim.g.mapleader = ' '
+
+-- [[ Setting options ]]
+vim.o.number = true
+vim.o.relativenumber = true
+vim.o.ignorecase = true
+vim.o.smartcase = true
+vim.o.cursorline = true
+vim.o.scrolloff = 10
+vim.o.list = true
+vim.o.confirm = true
+
+-- [[ Set up keymaps ]]
+-- Use <Esc> to exit terminal mode
+vim.keymap.set('t', '<Esc>', '<C-\\><C-n>')
+
+-- Navigate between windows in any mode
+vim.keymap.set({ 't', 'i' }, '<A-h>', '<C-\\><C-n><C-w>h')
+vim.keymap.set({ 't', 'i' }, '<A-j>', '<C-\\><C-n><C-w>j')
+vim.keymap.set({ 't', 'i' }, '<A-k>', '<C-\\><C-n><C-w>k')
+vim.keymap.set({ 't', 'i' }, '<A-l>', '<C-\\><C-n><C-w>l')
+vim.keymap.set('n', '<A-h>', '<C-w>h')
+vim.keymap.set('n', '<A-j>', '<C-w>j')
+vim.keymap.set('n', '<A-k>', '<C-w>k')
+vim.keymap.set('n', '<A-l>', '<C-w>l')
+
+-- [[ Basic Autocommands ]]
+-- Highlight when yanking text
+vim.api.nvim_create_autocmd('TextYankPost', {
+  desc = 'Highlight when yanking (copying) text',
+  callback = function()
+    vim.hl.on_yank()
+  end,
+})
+
+-- [[ Create user commands ]]
+vim.api.nvim_create_user_command('GitBlameLine', function()
+  local line_number = vim.fn.line('.')
+  local filename = vim.api.nvim_buf_get_name(0)
+  print(vim.system({ 'git', 'blame', '-L', line_number .. ',+1', filename }):wait().stdout)
+end, { desc = 'Print the git blame for the current line' })
+
+-- [[ Add optional packages ]]
+vim.cmd('packadd! nohlsearch')
+
+-- [[ Install plugins ]]
+vim.pack.add({ 'https://github.com/neovim/nvim-lspconfig' })
+```
+
+## See Also
+
+- [Setting Options](/configuration/options) - Configuring Neovim behavior
+- [Key Mappings](/configuration/keymaps) - Creating custom keybindings
+- [Autocommands](/configuration/autocommands) - Automated actions on events
+- `:help config` - Configuration documentation
+- `:help lua-guide` - Lua programming guide for Neovim

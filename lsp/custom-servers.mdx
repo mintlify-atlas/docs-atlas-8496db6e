@@ -1,0 +1,316 @@
+---
+title: Custom Language Servers
+description: Create and configure custom LSP servers in Neovim
+---
+
+Neovim's LSP client supports custom language servers through flexible configuration options. You can define servers inline, create custom RPC clients, or extend existing servers with additional functionality.
+
+## Basic Custom Server Setup
+
+The simplest way to create a custom server is using `vim.lsp.start()` or `vim.lsp.config()`:
+
+```lua
+vim.lsp.start({
+  name = 'my-custom-server',
+  cmd = { 'path/to/server-executable', '--stdio' },
+  root_dir = vim.fs.root(0, { '.git', 'package.json' }),
+})
+```
+
+### Using vim.lsp.config()
+
+For reusable configurations, use `vim.lsp.config()` to define the server once:
+
+<Steps>
+  <Step title="Define the configuration">
+    ```lua
+    vim.lsp.config('my_server', {
+      cmd = { 'my-language-server' },
+      filetypes = { 'mylang' },
+      root_markers = { '.mylang-root', '.git' },
+      settings = {
+        myServer = {
+          formatting = { enable = true },
+          lint = { enable = true },
+        },
+      },
+    })
+    ```
+  </Step>
+
+  <Step title="Enable the server">
+    ```lua
+    vim.lsp.enable('my_server')
+    ```
+  </Step>
+</Steps>
+
+## Custom RPC Client
+
+For advanced use cases like TCP connections or non-standard protocols, implement a custom RPC client:
+
+```lua
+vim.lsp.start({
+  name = 'tcp-server',
+  cmd = function(dispatchers)
+    local client = vim.lsp.rpc.connect('127.0.0.1', 9257)
+    return client
+  end,
+  root_dir = vim.fs.root(0, { '.git' }),
+})
+```
+
+<CodeGroup>
+```lua TCP Connection
+local function start_tcp_server()
+  vim.lsp.start({
+    name = 'my-tcp-server',
+    cmd = function(dispatchers)
+      return vim.lsp.rpc.connect('localhost', 8080)
+    end,
+    root_dir = vim.fn.getcwd(),
+  })
+end
+```
+
+```lua Custom Protocol
+local function start_custom_protocol()
+  vim.lsp.start({
+    name = 'custom-protocol-server',
+    cmd = function(dispatchers)
+      local handle = {
+        request = function(method, params, callback)
+          -- Custom request handling
+          return true, 1
+        end,
+        notify = function(method, params)
+          -- Custom notification handling
+          return true
+        end,
+        is_closing = function()
+          return false
+        end,
+        terminate = function()
+          -- Custom cleanup
+        end,
+      }
+      return handle
+    end,
+    root_dir = vim.fn.getcwd(),
+  })
+end
+```
+</CodeGroup>
+
+## Environment and Working Directory
+
+Customize the server's runtime environment:
+
+```lua
+vim.lsp.start({
+  name = 'env-server',
+  cmd = { 'my-server' },
+  cmd_env = {
+    PATH = vim.env.PATH .. ':' .. vim.fn.expand('~/.local/bin'),
+    LOG_LEVEL = 'debug',
+    SERVER_PORT = '8080',
+  },
+  cmd_cwd = vim.fn.expand('~/projects/myproject'),
+  root_dir = vim.fs.root(0, { '.git' }),
+})
+```
+
+<Note>
+  `cmd_cwd` sets the working directory for the server process, while `root_dir` defines the LSP workspace root.
+</Note>
+
+## Dynamic Root Directory
+
+Use a function to determine the root directory dynamically:
+
+```lua
+vim.lsp.config('conditional_server', {
+  cmd = { 'my-server' },
+  root_dir = function(bufnr, on_dir)
+    -- Only activate for files in specific directories
+    local filepath = vim.api.nvim_buf_get_name(bufnr)
+    if filepath:match('/projects/') then
+      local root = vim.fs.root(bufnr, { '.git', 'Makefile' })
+      on_dir(root)
+    end
+    -- Don't call on_dir() to skip LSP activation
+  end,
+})
+```
+
+## Custom Capabilities
+
+Extend or modify client capabilities:
+
+```lua
+local capabilities = vim.lsp.protocol.make_client_capabilities()
+
+-- Add snippet support
+capabilities.textDocument.completion.completionItem.snippetSupport = true
+
+-- Enable semantic tokens
+capabilities.textDocument.semanticTokens = {
+  dynamicRegistration = true,
+  tokenTypes = { 'namespace', 'type', 'class' },
+  tokenModifiers = { 'declaration', 'definition' },
+}
+
+vim.lsp.start({
+  name = 'enhanced-server',
+  cmd = { 'my-server' },
+  capabilities = capabilities,
+  root_dir = vim.fs.root(0, { '.git' }),
+})
+```
+
+## Before Init Hook
+
+Modify initialization parameters before they're sent to the server:
+
+```lua
+vim.lsp.start({
+  name = 'modified-init-server',
+  cmd = { 'my-server' },
+  before_init = function(params, config)
+    -- Modify initialization parameters
+    params.initializationOptions = {
+      customFlag = true,
+      features = { 'diagnostics', 'completion' },
+    }
+    
+    -- Override capabilities
+    params.capabilities.experimental = {
+      customFeature = true,
+    }
+  end,
+  root_dir = vim.fs.root(0, { '.git' }),
+})
+```
+
+## Custom Handlers
+
+Define handlers for specific LSP methods:
+
+```lua
+vim.lsp.start({
+  name = 'custom-handlers',
+  cmd = { 'my-server' },
+  handlers = {
+    ['textDocument/publishDiagnostics'] = function(err, result, ctx, config)
+      -- Custom diagnostic handling
+      if result and result.diagnostics then
+        vim.notify(#result.diagnostics .. ' diagnostics received')
+      end
+      -- Call default handler
+      vim.lsp.handlers['textDocument/publishDiagnostics'](err, result, ctx, config)
+    end,
+    ['$/customNotification'] = function(err, result, ctx)
+      -- Handle custom server notifications
+      vim.notify('Custom notification: ' .. vim.inspect(result))
+    end,
+  },
+  root_dir = vim.fs.root(0, { '.git' }),
+})
+```
+
+## Client Reuse Strategy
+
+Control when clients are reused vs. restarted:
+
+```lua
+vim.lsp.config('reusable_server', {
+  cmd = { 'my-server' },
+  reuse_client = function(client, config)
+    -- Only reuse if root_dir and custom setting match
+    return client.config.root_dir == config.root_dir
+      and client.config.settings.custom == config.settings.custom
+  end,
+})
+```
+
+<Warning>
+  Custom reuse logic can lead to multiple server instances. The default behavior (matching name and root_dir) is usually sufficient.
+</Warning>
+
+## Complete Example: Custom TypeScript Server
+
+```lua
+-- Define custom TypeScript server with enhanced features
+vim.lsp.config('my_tsserver', {
+  cmd = { 'typescript-language-server', '--stdio' },
+  filetypes = { 'typescript', 'typescriptreact' },
+  root_markers = { 'tsconfig.json', 'package.json', '.git' },
+  
+  init_options = {
+    hostInfo = 'neovim',
+    preferences = {
+      includeInlayParameterNameHints = 'all',
+      includeInlayFunctionParameterTypeHints = true,
+    },
+  },
+  
+  settings = {
+    typescript = {
+      inlayHints = {
+        includeInlayParameterNameHints = 'all',
+        includeInlayFunctionParameterTypeHints = true,
+      },
+    },
+  },
+  
+  on_attach = function(client, bufnr)
+    -- Enable inlay hints
+    if client.server_capabilities.inlayHintProvider then
+      vim.lsp.inlay_hint.enable(true, { bufnr = bufnr })
+    end
+    
+    -- Custom keymap for organize imports
+    vim.keymap.set('n', '<leader>oi', function()
+      vim.lsp.buf.code_action({
+        context = { only = { 'source.organizeImports' } },
+        apply = true,
+      })
+    end, { buffer = bufnr, desc = 'Organize Imports' })
+  end,
+})
+
+vim.lsp.enable('my_tsserver')
+```
+
+## Debugging Custom Servers
+
+Enable logging to troubleshoot custom server configurations:
+
+```lua
+-- Set log level
+vim.lsp.set_log_level('debug')
+
+-- View logs
+vim.cmd('edit ' .. vim.lsp.get_log_path())
+```
+
+Check server status:
+
+```lua
+-- List active clients
+local clients = vim.lsp.get_clients()
+for _, client in ipairs(clients) do
+  print(client.name, client.id, client.root_dir)
+end
+
+-- Check specific client capabilities
+local client = vim.lsp.get_clients({ name = 'my-custom-server' })[1]
+if client then
+  print(vim.inspect(client.server_capabilities))
+end
+```
+
+## Related
+
+- [Progress Reporting](/lsp/progress) - Monitor server operations
+- [Code Lens](/lsp/codelens) - Add actionable insights to code

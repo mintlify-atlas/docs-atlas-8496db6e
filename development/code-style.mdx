@@ -1,0 +1,363 @@
+---
+title: C Code Style Guide
+description: Coding standards and style guidelines for contributing to Neovim's C codebase
+---
+
+Neovim follows strict C coding standards to maintain code readability and consistency. This guide covers the essential style rules for C development.
+
+## Overview
+
+One way we keep the code base manageable is by enforcing consistency. It is very important that any programmer be able to look at another's code and quickly understand it.
+
+Maintaining a uniform style and following conventions means that we can more easily use "pattern-matching" to infer what various symbols are and what invariants are true about them.
+
+<Note>
+  The `.clang-format` and `src/uncrustify.cfg` files contain the automated formatting rules. Use `make format` or `make formatc` to format your changes.
+</Note>
+
+## Header Files
+
+### Header Guards
+
+All header files should start with `#pragma once`:
+
+```c
+#pragma once
+```
+
+### Header System
+
+Nvim uses two types of headers:
+- **Normal headers**: Function declarations and external variables
+- **Defs headers**: Type definitions, macros, and inline functions
+
+<Steps>
+  <Step title="Headers include only defs headers">
+    All headers (defs and normal) must include only defs headers, system headers, and generated declarations. Headers must not include normal headers.
+  </Step>
+  
+  <Step title="Source files include based on needs">
+    Source (.c) files may include all headers, but should only include normal headers if they need symbols and not types.
+  </Step>
+</Steps>
+
+**What goes where:**
+
+**Symbols** (go in normal headers):
+- Regular function declarations
+- `extern` variables (including the `EXTERN` macro)
+
+**Non-symbols** (go in defs headers):
+- Macros (`#define`)
+- Static inline functions with `FUNC_ATTR_ALWAYS_INLINE`
+- Typedefs
+- Structs
+- Enums
+
+## Scoping and Variables
+
+### Local Variables
+
+Place variables in the narrowest scope possible, and initialize variables in the declaration.
+
+<CodeGroup>
+```c Bad
+int i;
+i = f();      // ❌: initialization separate from declaration
+```
+
+```c Good
+int j = g();  // ✅: declaration has initialization
+```
+</CodeGroup>
+
+### Multiple Declarations
+
+<CodeGroup>
+```c Allowed
+int i, j;           // ✅: multiple declarations, no initialization
+int i = 0;
+int j = 0;          // ✅: one initialization per line
+```
+
+```c Not Allowed
+int i = 0, j;       // ❌: multiple declarations with initialization
+int i = 0, j = 0;   // ❌: multiple declarations with initialization
+```
+</CodeGroup>
+
+## Naming Conventions
+
+### File Names
+
+Filenames should be all lowercase and can include underscores (`_`):
+
+```
+my_useful_file.c
+getline_fix.c
+```
+
+<Tip>
+  Do not use filenames that already exist in `/usr/include`, such as `db.h`. Make your filenames specific (e.g., `http_server_logs.h` rather than `logs.h`).
+</Tip>
+
+### Type Names
+
+- **Typedef-ed structs/enums**: `MyExcitingStruct` (PascalCase)
+- **Non-typedef-ed structs/enums**: `struct my_exciting_struct` (snake_case)
+
+```c
+struct my_struct {
+  ...
+};
+typedef struct my_struct MyAwesomeStruct;
+```
+
+### Variable Names
+
+All lowercase with underscores between words:
+
+<CodeGroup>
+```c Good
+string table_name;  // ✅: uses underscore
+string tablename;   // ✅: all lowercase
+```
+
+```c Bad
+string tableName;   // ❌: mixed case
+```
+</CodeGroup>
+
+**Global variables** (avoid when possible):
+- Prefix with `g_`: `g_my_global`
+
+### Constant Names
+
+Use a `k` followed by PascalCase:
+
+```c
+const int kDaysInAWeek = 7;
+const int kDefaultBaseValue = 10;
+```
+
+### Function Names
+
+All lowercase with underscores:
+
+```c
+void my_exceptional_function(void);
+```
+
+**File-scoped consistency**: All functions in the same header file should have a common prefix:
+
+```c
+// In os_unix.h
+void unix_open(const char *path);
+void unix_user_id(void);
+```
+
+### Enumerator Names
+
+Named like constants:
+
+```c
+enum url_table_errors {
+  kOK = 0,
+  kErrorOutOfMemory,
+  kErrorMalformedInput,
+};
+```
+
+### Macro Names
+
+All uppercase with underscores:
+
+```c
+#define ROUND(x) ...
+#define PI_ROUNDED 5.0
+```
+
+## Integer Types
+
+Use only these built-in integer types:
+- `char`, `int`
+- `uint8_t`, `int8_t`, `uint16_t`, `int16_t`
+- `uint32_t`, `int32_t`, `uint64_t`, `int64_t`
+- `uintmax_t`, `intmax_t`
+- `size_t`, `ssize_t`
+- `uintptr_t`, `intptr_t`, `ptrdiff_t`
+
+<Note>
+  Use `int` for error codes and local, trivial variables only. Public facing types must have fixed width (`uint8_t`, etc.).
+</Note>
+
+**Printf format specifiers:**
+
+| Type | Unsigned | Signed |
+|------|----------|--------|
+| `char` | `%hhu` | `%hhd` |
+| `int` | n/a | `%d` |
+| `(u)intmax_t` | `%ju` | `%jd` |
+| `(s)size_t` | `%zu` | `%zd` |
+| `ptrdiff_t` | `%tu` | `%td` |
+
+## Booleans and Conditions
+
+### Use bool Type
+
+```c
+bool loaded = true;  // ✅
+int loaded = 1;      // ❌: should use bool
+```
+
+### Don't Use Yoda Conditions
+
+<CodeGroup>
+```c Bad
+if (1 == x) {  // ❌: yoda condition
+```
+
+```c Good
+if (x == 1) {  // ✅: natural order
+```
+</CodeGroup>
+
+## Use of const
+
+Use `const` pointers whenever possible. Avoid `const` on non-pointer parameter definitions.
+
+```c
+void foo(const char *p, int i);  // ✅
+
+int foo(const int a) {           // Unnecessary
+}
+```
+
+<Tip>
+  While we encourage putting `const` first (`const int *foo`), we also accept `int const *foo`. Be consistent with the code around you!
+</Tip>
+
+## sizeof
+
+Prefer `sizeof(varname)` to `sizeof(type)`:
+
+<CodeGroup>
+```c Good
+Struct data;
+memset(&data, 0, sizeof(data));  // ✅
+```
+
+```c Acceptable
+if (raw_size < sizeof(int)) {    // ✅: no specific variable
+  fprintf(stderr, "compressed record not big enough");
+}
+```
+</CodeGroup>
+
+## Switch Statements
+
+### Default Cases
+
+If not conditional on an enumerated value, switch statements should always have a `default` case:
+
+```c
+switch (var) {
+  case 0:
+    ...
+    break;
+  case 1:
+    ...
+    break;
+  default:
+    abort();
+}
+```
+
+### Exhaustive Enum Switches
+
+For exhaustive enum switches, use explicit case labels and `UNREACHABLE` after the switch:
+
+```c
+enum { A, B, C } var;
+
+switch (var) {
+  case A:
+    return 1;
+  case B:
+    return 2;
+  case C:
+    return 3;
+}
+UNREACHABLE;
+```
+
+## Return Statements
+
+Do not needlessly surround the `return` expression with parentheses:
+
+<CodeGroup>
+```c Good
+return result;
+return (some_long_condition && another_condition);
+```
+
+```c Bad
+return (value);  // ❌: You wouldn't write var = (value);
+return(result);  // ❌: return is not a function!
+```
+</CodeGroup>
+
+## Formatting
+
+### Loops and Postfix Forms
+
+Use postfix form (`i++`) in statements:
+
+```c
+for (int i = 0; i < 3; i++) { }  // ✅
+int j = ++i;                     // ✅: ++i is used as an expression
+
+++i;  // ❌: ++i is used as a statement
+```
+
+## Tools
+
+<Steps>
+  <Step title="Format your code">
+    Use `make format` or `make formatc` to automatically format C code according to `.clang-format` rules.
+  </Step>
+  
+  <Step title="Check for style errors">
+    Run `src/clint.lua` to detect style errors. Add `// NOLINT` at the end of lines for false positives.
+  </Step>
+  
+  <Step title="Use uncrustify for reference">
+    `src/uncrustify.cfg` is the authority for expected code formatting for cases not covered by `clint.lua`.
+  </Step>
+</Steps>
+
+## Key Configuration
+
+From `.clang-format`:
+
+```yaml
+BasedOnStyle: Google
+ColumnLimit: 100
+IndentWidth: 2
+TabWidth: 8
+UseTab: Never
+PointerAlignment: Right
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterFunction: true
+```
+
+## Parting Words
+
+The style guide is intended to make the code more readable. If you think you must violate its rules for the sake of clarity, do it! But please add a note to your pull request explaining your reasoning.
+
+## See Also
+
+- [Lua Style Guide](/development/lua-style) - Style guide for Lua code
+- [Documentation Standards](/development/documentation) - How to document your code
+- [Contributing Guide](https://github.com/neovim/neovim/blob/master/CONTRIBUTING.md)

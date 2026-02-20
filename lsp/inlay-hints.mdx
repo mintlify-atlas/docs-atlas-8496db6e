@@ -1,0 +1,483 @@
+---
+title: Inlay Hints
+description: Inline type annotations and parameter hints from language servers
+---
+
+Inlay hints display additional code information inline, such as type annotations, parameter names, and return types. They're rendered as virtual text that doesn't modify your actual code.
+
+## Overview
+
+Inlay hints provide:
+- Type annotations for variables and expressions
+- Parameter names in function calls
+- Return type hints
+- Enum member values
+- Trait implementations (Rust)
+- Implicit conversions
+
+<Note>
+Inlay hints are disabled by default. You must explicitly enable them per buffer or globally.
+</Note>
+
+## Enabling Inlay Hints
+
+### For Current Buffer
+
+```lua
+vim.lsp.inlay_hint.enable(true, { bufnr = 0 })
+```
+
+### Globally for All Buffers
+
+```lua
+vim.lsp.inlay_hint.enable(true)
+```
+
+### On LSP Attach
+
+<Steps>
+
+### Create an autocmd to enable hints when LSP attaches
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    
+    if client:supports_method('textDocument/inlayHint') then
+      vim.lsp.inlay_hint.enable(true, { bufnr = args.buf })
+    end
+  end
+})
+```
+
+</Steps>
+
+### Toggle Inlay Hints
+
+Create a keymap to toggle hints on/off:
+
+```lua
+vim.keymap.set('n', '<leader>h', function()
+  local current = vim.lsp.inlay_hint.is_enabled({ bufnr = 0 })
+  vim.lsp.inlay_hint.enable(not current, { bufnr = 0 })
+end, { desc = 'Toggle inlay hints' })
+```
+
+## Configuration
+
+### Highlight Groups
+
+Customize the appearance of inlay hints:
+
+```lua
+vim.api.nvim_set_hl(0, 'LspInlayHint', {
+  fg = '#6c7086',
+  bg = '#1e1e2e',
+  italic = true,
+})
+```
+
+<Tip>
+Use subdued colors so hints don't distract from the actual code.
+</Tip>
+
+### Theme Integration
+
+Inlay hints in different color schemes:
+
+<CodeGroup>
+
+```lua title="Dark theme"
+vim.api.nvim_set_hl(0, 'LspInlayHint', {
+  fg = '#565f89',
+  bg = 'NONE',
+  italic = true,
+})
+```
+
+```lua title="Light theme"
+vim.api.nvim_set_hl(0, 'LspInlayHint', {
+  fg = '#9ca0a4',
+  bg = 'NONE',
+  italic = true,
+})
+```
+
+</CodeGroup>
+
+## Getting Hint Information
+
+### Retrieve Hints for Current Buffer
+
+```lua
+local hints = vim.lsp.inlay_hint.get({ bufnr = 0 })
+
+for _, hint_info in ipairs(hints) do
+  local hint = hint_info.inlay_hint
+  print(string.format(
+    'Line %d, Col %d: %s',
+    hint.position.line,
+    hint.position.character,
+    vim.inspect(hint.label)
+  ))
+end
+```
+
+### Filter by Range
+
+```lua
+local hints = vim.lsp.inlay_hint.get({
+  bufnr = 0,
+  range = {
+    start = { line = 10, character = 0 },
+    ['end'] = { line = 20, character = 0 }
+  }
+})
+```
+
+## Resolving Hints
+
+<Note>
+Some servers provide additional information through the `inlayHint/resolve` request.
+</Note>
+
+Resolve a hint to get more details:
+
+```lua
+local hints = vim.lsp.inlay_hint.get({ bufnr = 0 })
+
+if #hints > 0 then
+  local hint_info = hints[1]
+  local client = vim.lsp.get_client_by_id(hint_info.client_id)
+  
+  local resp = client:request_sync(
+    'inlayHint/resolve',
+    hint_info.inlay_hint,
+    1000,
+    0
+  )
+  
+  if resp and resp.result then
+    print(vim.inspect(resp.result))
+  end
+end
+```
+
+## Language-Specific Examples
+
+### Rust (rust-analyzer)
+
+Rust inlay hints show:
+- Type annotations
+- Parameter names
+- Closure return types
+- Chaining hints
+
+```rust
+// With hints enabled:
+let numbers = vec![1, 2, 3]    // : Vec<i32>
+  .iter()                       // : Iter<i32>
+  .map(|x| x * 2)              // : Map<...>
+  .collect();                   // : Vec<i32>
+
+fn process(data: &str) {       // -> ()
+  println!("{}", data);
+}
+
+process(data: "test");         // Shows parameter name
+```
+
+### TypeScript
+
+TypeScript hints display:
+- Variable types
+- Function return types
+- Parameter names
+
+```typescript
+// With hints enabled:
+const numbers = [1, 2, 3]      // : number[]
+  .map(x => x * 2)             // : number[]
+  .filter(x => x > 2);         // : number[]
+
+function greet(name: string) { // : void
+  console.log(`Hello ${name}`);
+}
+
+greet(name: "World");          // Shows parameter name
+```
+
+### Go (gopls)
+
+Go hints show:
+- Variable types
+- Function signatures
+
+```go
+// With hints enabled:
+nums := []int{1, 2, 3}        // : []int
+result := make([]string, 0)   // : []string
+
+func process(data string) {   // (data string)
+  fmt.Println(data)
+}
+```
+
+## Advanced Usage
+
+### Custom Hint Handling
+
+Modify hints programmatically:
+
+```lua
+vim.api.nvim_create_autocmd('LspTokenUpdate', {
+  callback = function(args)
+    -- Access hint data from args.data
+    local hints = vim.lsp.inlay_hint.get({ bufnr = args.buf })
+    
+    for _, hint_info in ipairs(hints) do
+      local hint = hint_info.inlay_hint
+      -- Process or filter hints
+    end
+  end
+})
+```
+
+### Conditional Hints
+
+Enable hints only for certain file types:
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local allowed_filetypes = { 'rust', 'typescript', 'go' }
+    
+    if vim.tbl_contains(allowed_filetypes, vim.bo[args.buf].filetype) then
+      vim.lsp.inlay_hint.enable(true, { bufnr = args.buf })
+    end
+  end
+})
+```
+
+### Hints in Visual Mode
+
+Disable hints when selecting text:
+
+```lua
+vim.api.nvim_create_autocmd('ModeChanged', {
+  pattern = '*:[vV\x16]*',  -- Entering visual mode
+  callback = function()
+    if vim.lsp.inlay_hint.is_enabled({ bufnr = 0 }) then
+      vim.lsp.inlay_hint.enable(false, { bufnr = 0 })
+      vim.b.hints_disabled_in_visual = true
+    end
+  end
+})
+
+vim.api.nvim_create_autocmd('ModeChanged', {
+  pattern = '[vV\x16]*:*',  -- Leaving visual mode
+  callback = function()
+    if vim.b.hints_disabled_in_visual then
+      vim.lsp.inlay_hint.enable(true, { bufnr = 0 })
+      vim.b.hints_disabled_in_visual = false
+    end
+  end
+})
+```
+
+## Server Configuration
+
+### rust-analyzer
+
+Customize Rust inlay hints:
+
+```lua
+vim.lsp.config('rust_analyzer', {
+  settings = {
+    ['rust-analyzer'] = {
+      inlayHints = {
+        bindingModeHints = { enable = false },
+        chainingHints = { enable = true },
+        closingBraceHints = { enable = true, minLines = 25 },
+        closureReturnTypeHints = { enable = 'always' },
+        lifetimeElisionHints = { enable = 'always', useParameterNames = true },
+        parameterHints = { enable = true },
+        typeHints = { enable = true },
+      },
+    },
+  },
+})
+```
+
+### TypeScript (tsserver)
+
+Configure TypeScript hints:
+
+```lua
+vim.lsp.config('ts_ls', {
+  settings = {
+    typescript = {
+      inlayHints = {
+        includeInlayParameterNameHints = 'all',
+        includeInlayParameterNameHintsWhenArgumentMatchesName = false,
+        includeInlayFunctionParameterTypeHints = true,
+        includeInlayVariableTypeHints = true,
+        includeInlayPropertyDeclarationTypeHints = true,
+        includeInlayFunctionLikeReturnTypeHints = true,
+        includeInlayEnumMemberValueHints = true,
+      },
+    },
+  },
+})
+```
+
+### gopls
+
+Configure Go hints:
+
+```lua
+vim.lsp.config('gopls', {
+  settings = {
+    gopls = {
+      hints = {
+        assignVariableTypes = true,
+        compositeLiteralFields = true,
+        compositeLiteralTypes = true,
+        constantValues = true,
+        functionTypeParameters = true,
+        parameterNames = true,
+        rangeVariableTypes = true,
+      },
+    },
+  },
+})
+```
+
+## Performance Considerations
+
+<Tip>
+Inlay hints update on buffer changes and may impact performance in large files.
+</Tip>
+
+### Debouncing
+
+Hint updates are automatically debounced (default: 200ms). Files with many hints may benefit from a longer debounce:
+
+```lua
+vim.lsp.inlay_hint._refresh = (function()
+  local original = vim.lsp.inlay_hint._refresh
+  local timer = nil
+  
+  return function(...)
+    if timer then
+      timer:stop()
+    end
+    timer = vim.defer_fn(function()
+      original(...)
+    end, 300)  -- Increase debounce to 300ms
+  end
+end)()
+```
+
+## Troubleshooting
+
+### Check Server Support
+
+Verify the server supports inlay hints:
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    print(
+      'Inlay hints supported:',
+      client:supports_method('textDocument/inlayHint')
+    )
+  end
+})
+```
+
+### Hints Not Appearing
+
+1. Ensure hints are enabled:
+```lua
+print(vim.lsp.inlay_hint.is_enabled({ bufnr = 0 }))
+```
+
+2. Check if hints exist:
+```lua
+local hints = vim.lsp.inlay_hint.get({ bufnr = 0 })
+print(#hints, 'hints available')
+```
+
+3. Verify highlight group:
+```vim
+:hi LspInlayHint
+```
+
+### Performance Issues
+
+- Disable hints in large files:
+```lua
+vim.api.nvim_create_autocmd('BufEnter', {
+  callback = function()
+    if vim.api.nvim_buf_line_count(0) > 1000 then
+      vim.lsp.inlay_hint.enable(false, { bufnr = 0 })
+    end
+  end
+})
+```
+
+## API Reference
+
+### vim.lsp.inlay_hint.enable()
+
+Enable or disable inlay hints.
+
+```lua
+vim.lsp.inlay_hint.enable(enable, filter)
+```
+
+**Parameters:**
+- `enable` (boolean|nil): `true`/`nil` to enable, `false` to disable
+- `filter` (table|nil):
+  - `bufnr` (integer): Buffer number (0 for current, nil for all)
+
+### vim.lsp.inlay_hint.is_enabled()
+
+Check if hints are enabled.
+
+```lua
+local enabled = vim.lsp.inlay_hint.is_enabled(filter)
+```
+
+**Parameters:**
+- `filter` (table|nil):
+  - `bufnr` (integer): Buffer to check
+
+**Returns:** `boolean`
+
+### vim.lsp.inlay_hint.get()
+
+Get inlay hints for a buffer.
+
+```lua
+local hints = vim.lsp.inlay_hint.get(filter)
+```
+
+**Parameters:**
+- `filter` (table|nil):
+  - `bufnr` (integer): Buffer number
+  - `range` (table): LSP range to filter hints
+
+**Returns:** Array of hint objects with:
+- `bufnr` (integer)
+- `client_id` (integer)
+- `inlay_hint` (table): LSP InlayHint object
+
+## Related
+
+- [Semantic Tokens](/lsp/semantic-tokens) - Enhanced syntax highlighting
+- [Diagnostics](/lsp/diagnostics) - Error and warning diagnostics
+- [LSP Protocol - Inlay Hints](https://microsoft.github.io/language-server-protocol/specifications/specification-current/#textDocument_inlayHint)

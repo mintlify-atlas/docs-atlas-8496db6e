@@ -1,0 +1,536 @@
+---
+title: UI Protocol Internals
+description: Deep dive into Neovim's UI event system and msgpack-rpc communication
+---
+
+## Overview
+
+Neovim's UI protocol enables external programs to implement custom user interfaces by receiving structured UI events over msgpack-rpc. This decouples the rendering layer from the editor core, allowing UIs in any language and on any platform.
+
+**Key features:**
+- Grid-based text rendering
+- Semantic UI elements (cmdline, popupmenu, messages)
+- Multigrid support for per-window rendering
+- Extensible event system
+
+## Architecture
+
+The UI system consists of several layers from `dev_arch.txt:116-149`:
+
+<Steps>
+
+### UI Event Generation
+`src/nvim/ui.*` - Calls handler functions of registered UI structs (transport-independent).
+
+### RPC Forwarding
+`src/nvim/api/ui.*` - Forwards events over msgpack-rpc to remote UIs.
+
+### Event Definitions
+`src/nvim/api/ui_events.in.h` - Declarative event definitions parsed at build time.
+
+### Code Generation
+`src/gen/gen_api_ui_events.lua` - Generates wrapper functions and metadata.
+
+</Steps>
+
+## UI Event Lifecycle
+
+### Initialization
+
+UIs attach to Neovim using `nvim_ui_attach(width, height, options)`:
+
+```lua
+-- Example UI attachment
+nvim_ui_attach(80, 24, {
+  rgb = true,               -- 24-bit RGB colors
+  ext_linegrid = true,      -- Modern line-based grid events
+  ext_multigrid = true,     -- Per-window grids
+  ext_messages = true,      -- External message handling
+})
+```
+
+<Note>
+By default, Nvim requires all connected UIs to support the same capabilities (intersection of requested features). Use `override = true` to enable features even if not supported by all UIs.
+</Note>
+
+### Event Dispatch
+
+UI events are batched in a single RPC notification with method `"redraw"`:
+
+```json
+["notification", "redraw", [
+  ["grid_resize", [2, 77, 36]],
+  ["grid_line",
+    [2, 0, 0, [[" ", 0, 77]], false],
+    [2, 1, 0, [["~", 7], [" ", 7, 76]], false]
+  ],
+  ["grid_cursor_goto", [2, 0, 0]],
+  ["flush", []]
+]]
+```
+
+**Format:**
+- Outer array: `["notification", "redraw", events]`
+- Each event: `[event_name, params1, params2, ...]`
+- Multiple events of same type can be sent consecutively
+
+### Event Processing
+
+From `api-ui-events.txt:99-105`:
+
+<Steps>
+
+### Process events in order
+Each event must be handled sequentially.
+
+### Update internal state
+Maintain grid buffers, highlight tables, cursor position.
+
+### Wait for `flush` event
+Only render to screen when `flush` is received.
+
+### Display final state
+User sees only the complete, consistent state.
+
+</Steps>
+
+<Warning>
+Never render intermediate states. Multiple "redraw" batches may be sent before `flush`. The UI must buffer changes until `flush` arrives.
+</Warning>
+
+## Grid Event System
+
+### Modern Line-Based Protocol (`ext_linegrid`)
+
+The recommended protocol for new UIs, defined in `api-ui-events.txt:280-457`.
+
+#### Grid Management
+
+**Resize grid:**
+```json
+["grid_resize", grid, width, height]
+```
+- Creates new grid if `grid` is unseen
+- Grid 1 is always the global default grid
+
+**Destroy grid:**
+```json
+["grid_destroy", grid]
+```
+- UI can free all resources associated with grid
+
+#### Text Rendering
+
+The core rendering event from `api-ui-events.txt:374-398`:
+
+```json
+["grid_line", grid, row, col_start, cells, wrap]
+```
+
+**Cell format:**
+```json
+[
+  [text, hl_id, repeat],
+  [text, hl_id],          // hl_id carries forward from previous
+  [text]                   // Both hl_id and repeat = 1 implied
+]
+```
+
+**Example:**
+```json
+// Render "Hello World" with highlight 5, then clear rest of line
+["grid_line", 1, 0, 0, [
+  ["H", 5],
+  ["ello "],              // Reuse hl_id 5
+  ["World"],
+  [" ", 0, 70]            // Clear remaining 70 cells
+], false]
+```
+
+<Note>
+Double-width characters: the right cell is represented as an empty string `""`. These never use `repeat`.
+</Note>
+
+#### Grid Scrolling
+
+Optimized screen region copying from `api-ui-events.txt:412-449`:
+
+```json
+["grid_scroll", grid, top, bot, left, right, rows, cols]
+```
+
+**Semantic meaning:** Copy screen cells within the region.
+
+**If `rows > 0`:** Move rectangle up (scrolling down):
+```
++-------------------------+
+| (clipped above SR)      |
+|=========================| dst_top
+| dst (still in SR)       |
++-------------------------+ src_top
+| src (moved up) and dst  |
+|-------------------------| dst_bot
+| src (invalid)           |
++=========================+ src_bot
+```
+
+**If `rows < 0`:** Move rectangle down (scrolling up).
+
+Invalidated regions are immediately filled with `grid_line` events.
+
+<Note>
+`cols` is always 0 in current Neovim versions (reserved for future horizontal scrolling).
+</Note>
+
+### Legacy Cell-Based Protocol (`ui-grid-old`)
+
+Older protocol (active when `ext_linegrid = false`):
+
+```json
+["highlight_set", {"foreground": 0xFFFFFF, "bold": true}]
+["cursor_goto", row, col]
+["put", "text"]
+```
+
+New UIs should NOT implement this. Use `ext_linegrid` instead.
+
+## Highlight System
+
+### Defining Highlights
+
+Highlights are predefined in a table:
+
+```json
+["hl_attr_define", id, rgb_attr, cterm_attr, info]
+```
+
+**Attributes (`rgb_attr`/`cterm_attr`):**
+```json
+{
+  "foreground": 0xRRGGBB,
+  "background": 0xRRGGBB,
+  "special": 0xRRGGBB,      // Underline/undercurl color
+  "reverse": true,
+  "italic": true,
+  "bold": true,
+  "strikethrough": true,
+  "underline": true,
+  "undercurl": true,
+  "underdouble": true,
+  "underdotted": true,
+  "underdashed": true,
+  "blend": 50,              // 0-100, for floating windows
+  "url": "https://..."      // Clickable hyperlink
+}
+```
+
+**ID 0:** Always the default highlight (from `default_colors_set`).
+
+<Warning>
+Neovim may reuse `id` values when its internal highlight table is full. Affected screen cells will be redrawn, so UIs don't need to track this.
+</Warning>
+
+### Semantic Highlight State (`ext_hlstate`)
+
+Enhanced highlight info for UIs needing semantic understanding:
+
+```json
+["hl_attr_define", 42, rgb_attr, cterm_attr, [
+  {
+    "kind": "ui",
+    "ui_name": "Normal",
+    "hi_name": "MyNormal",
+    "id": 100
+  }
+]]
+```
+
+**Kind types:**
+- `"ui"`: Built-in UI highlight group (e.g., `Pmenu`, `StatusLine`)
+- `"syntax"`: Buffer syntax/treesitter/extmark highlight
+- `"terminal"`: Terminal emulator color
+
+## Multigrid Extension
+
+Per-window grid rendering (`ext_multigrid`), defined in `api-ui-events.txt:589-700`.
+
+### Window Positioning
+
+**Regular window:**
+```json
+["win_pos", grid, win, start_row, start_col, width, height]
+```
+- Position in Nvim's layout
+- Show window if previously hidden
+
+**Floating window:**
+```json
+["win_float_pos", grid, win, anchor, anchor_grid, 
+  anchor_row, anchor_col, mouse_enabled, zindex, compindex,
+  screen_row, screen_col]
+```
+
+**Two positioning modes:**
+1. **Manual:** Position above `anchor_grid` at `anchor_row`/`anchor_col`
+2. **Automatic:** Use `screen_row`/`screen_col` (Nvim handles layout)
+
+**Rendering order:**
+- Render all non-floating windows first
+- Render floating windows by `compindex` order
+- Blend floating cells against background
+
+<Note>
+Windows with same `zindex` should overwrite (not blend) within their layer.
+</Note>
+
+### Window Lifecycle
+
+```json
+// Create/show window
+["win_pos", 2, 1000, 0, 0, 80, 24]
+
+// Hide window (grid remains allocated)
+["win_hide", 2]
+
+// Show again
+["win_pos", 2, 1000, 5, 5, 60, 20]
+
+// Close window (free resources)
+["win_close", 2]
+["grid_destroy", 2]
+```
+
+### Viewport Tracking
+
+Buffer content visible in window:
+
+```json
+["win_viewport", grid, win, topline, botline, curline, curcol,
+  line_count, scroll_delta]
+```
+
+**Use cases:**
+- Smooth scrolling (`scroll_delta` = virtual lines scrolled)
+- Minimap rendering
+- Relative line numbers
+
+<Warning>
+All grid updates in a batch affect the NEW viewport, even though `win_viewport` is received after updates.
+</Warning>
+
+## External UI Elements
+
+### Command Line (`ext_cmdline`)
+
+Display cmdline externally:
+
+```json
+["cmdline_show", content, pos, firstc, prompt, indent, level, hl_id]
+```
+
+**Content format:**
+```json
+[
+  [{"bold": true}, ":"],
+  [{}, "edit"],
+  [{"italic": true}, " file.txt"]
+]
+```
+
+**Recursion:** `level` tracks nested cmdlines (e.g., `<C-r>=` expression).
+
+### Popup Menu (`ext_popupmenu`)
+
+Completion menu:
+
+```json
+["popupmenu_show", items, selected, row, col, grid]
+```
+
+**Items format:**
+```json
+[
+  ["word1", "kind", "menu", "info"],
+  ["word2", "kind", "menu", "info"]
+]
+```
+
+### Messages (`ext_messages`)
+
+Semantic messages:
+
+```json
+["msg_show", kind, content, replace_last, history, append, msg_id]
+```
+
+**Message kinds:** `"echo"`, `"emsg"`, `"wmsg"`, `"search_count"`, etc.
+
+## Implementation Guide
+
+### Minimal UI Implementation
+
+<Steps>
+
+### Initialize RPC connection
+Start Nvim with `--embed` and setup msgpack-rpc.
+
+### Attach UI
+Call `nvim_ui_attach(width, height, {rgb=true, ext_linegrid=true})`.
+
+### Handle redraw notifications
+Parse `["notification", "redraw", events]`.
+
+### Process events in order
+Update internal grid state, highlight table.
+
+### Render on flush
+Display buffered changes when `["flush", []]` is received.
+
+</Steps>
+
+### Required Event Handlers
+
+**Essential:**
+- `grid_resize` - Allocate/resize grid buffer
+- `grid_line` - Render text with highlights
+- `grid_cursor_goto` - Position cursor
+- `default_colors_set` - Set default colors
+- `hl_attr_define` - Define highlight attributes
+- `flush` - Commit rendering
+
+**Important:**
+- `grid_scroll` - Optimize rendering (can fake with `grid_line`)
+- `mode_change` - Update cursor style
+- `option_set` - Handle UI options
+
+### Adding a New UI Event
+
+From `dev_arch.txt:140-142`:
+
+<Steps>
+
+### Edit `src/nvim/api/ui_events.in.h`
+Add event definition with parameters.
+
+### Bump `NVIM_API_LEVEL`
+If not already bumped this development cycle.
+
+### Trigger event
+Call the generated wrapper function from Nvim code.
+
+### Update documentation
+Document the new event in `runtime/doc/api-ui-events.txt`.
+
+</Steps>
+
+**Example commit:** `d3a8e9217f39c59dd7762bd22a76b8bd03ca85ff`
+
+## MessagePack-RPC Details
+
+From `src/nvim/msgpack_rpc/`:
+
+### Channel Structure
+
+Channels handle bidirectional RPC communication:
+
+```c
+// Simplified channel structure
+typedef struct {
+  uint64_t id;
+  msgpack_unpacker *unpacker;
+  msgpack_packer *packer;
+  MultiQueue *events;          // Event queue for this channel
+  // ...
+} Channel;
+```
+
+### Event Flow
+
+```
+Nvim Core → ui_event() → remote_ui_event() → channel_write() 
+  → msgpack_pack() → RPC notification → External UI
+```
+
+### Deferred Execution
+
+UI events are deepcopied and deferred:
+
+```c
+// From dev_arch.txt:128
+// UI events are deferred to UIs, which implies a deepcopy 
+// of the UI event data.
+```
+
+This ensures UI state is consistent even if editor state changes.
+
+## Performance Optimization
+
+### Batching
+
+Nvim batches multiple events into single RPC notifications:
+- Reduces RPC overhead
+- Enables atomic screen updates
+- UI only renders once per batch
+
+### Grid Scrolling
+
+Use `grid_scroll` for efficient region copying instead of re-rendering.
+
+### Highlight Reuse
+
+Highlight IDs are reused across `grid_line` cells to minimize data transfer:
+
+```json
+// Instead of:
+[["a", 5], ["b", 5], ["c", 5]]
+
+// Send:
+[["a", 5], ["b"], ["c"]]  // hl_id carries forward
+```
+
+### Message Coalescing
+
+`replace_last` in `msg_show` allows updating previous message without accumulation.
+
+## Debugging
+
+### Enable RPC Logging
+
+```bash
+NVIM_LOG_FILE=nvim.log nvim --embed
+```
+
+### Inspect API Metadata
+
+```lua
+-- Get supported UI events and options
+local info = vim.fn.api_info()
+print(vim.inspect(info.ui_events))
+print(vim.inspect(info.ui_options))
+```
+
+### Common Issues
+
+**Grid not updating:**
+- Check if processing events before `flush`
+- Verify grid_resize was handled
+- Ensure grid_line updates correct grid ID
+
+**Colors wrong:**
+- Confirm `default_colors_set` was processed
+- Check `hl_attr_define` for highlight ID
+- Verify RGB vs terminal color mode
+
+**Cursor not visible:**
+- Handle `grid_cursor_goto` and `mode_info_set`
+- Render cursor after processing all events
+- Check cursor is on valid grid position
+
+## See Also
+
+- [Event Loop Architecture](/development/event-loop) - Core event processing
+- [Async Programming](/development/async-programming) - Async patterns
+- `:help api-ui-events` - Complete UI events reference
+- `:help ui-protocol` - UI protocol overview
+- `:help msgpack-rpc` - RPC specification
+- [UI Client List](https://github.com/neovim/neovim/wiki/Related-projects#gui) - Existing implementations

@@ -1,0 +1,476 @@
+---
+title: Treesitter API Reference
+description: Complete API reference for Neovim's Treesitter integration
+---
+
+Neovim's Treesitter API provides powerful interfaces for parsing, querying, and manipulating syntax trees. This reference covers the core APIs for working with parsers, trees, nodes, and queries.
+
+## Core Functions
+
+### vim.treesitter.get_parser()
+
+Returns the parser for a specific buffer and attaches it to the buffer.
+
+<ParamField path="bufnr" type="integer" optional>
+  Buffer number (0 or nil for current buffer)
+</ParamField>
+
+<ParamField path="lang" type="string" optional>
+  Language of the parser (defaults to buffer filetype)
+</ParamField>
+
+<ParamField path="opts" type="table" optional>
+  Options to pass to the created language tree
+</ParamField>
+
+```lua
+-- Get parser for current buffer
+local parser = vim.treesitter.get_parser(0, 'lua')
+
+-- Parse the buffer
+local trees = parser:parse()
+```
+
+### vim.treesitter.get_node()
+
+Returns the smallest named node at the given position.
+
+<ParamField path="opts.bufnr" type="integer" optional>
+  Buffer number (nil or 0 for current buffer)
+</ParamField>
+
+<ParamField path="opts.pos" type="[integer, integer]" optional>
+  0-indexed (row, col) tuple. Defaults to cursor position
+</ParamField>
+
+<ParamField path="opts.lang" type="string" optional>
+  Parser language (default: from buffer filetype)
+</ParamField>
+
+<ParamField path="opts.ignore_injections" type="boolean" optional default="true">
+  Ignore injected languages
+</ParamField>
+
+```lua
+-- Get node under cursor
+local node = vim.treesitter.get_node()
+
+-- Get node at specific position
+local node = vim.treesitter.get_node({
+  bufnr = 0,
+  pos = {10, 5},
+  lang = 'lua'
+})
+```
+
+### vim.treesitter.get_node_text()
+
+Gets the text corresponding to a given node.
+
+```lua
+local node = vim.treesitter.get_node()
+local text = vim.treesitter.get_node_text(node, 0)
+print(text)
+```
+
+### vim.treesitter.start()
+
+Starts treesitter highlighting for a buffer.
+
+```lua
+-- Enable treesitter highlighting
+vim.treesitter.start(0, 'lua')
+
+-- In an ftplugin or autocommand
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = 'tex',
+  callback = function(args)
+    vim.treesitter.start(args.buf, 'latex')
+  end
+})
+```
+
+## TSNode Methods
+
+A `TSNode` represents one specific element of the parsed contents.
+
+### Basic Properties
+
+<CodeGroup>
+```lua Node Type and Text
+local node = vim.treesitter.get_node()
+
+-- Get node type as string
+local type = node:type()  -- e.g., "function_declaration"
+
+-- Get node type as numerical id
+local symbol = node:symbol()
+
+-- Check if node is named
+local is_named = node:named()
+
+-- Get S-expression representation
+local sexpr = node:sexpr()
+```
+
+```lua Node Range
+-- Get range without bytes
+local start_row, start_col, end_row, end_col = node:range()
+
+-- Get range with bytes
+local start_row, start_col, start_byte, 
+      end_row, end_col, end_byte = node:range(true)
+
+-- Get start position
+local row, col, byte = node:start()
+
+-- Get end position
+local row, col, byte = node:end_()
+
+-- Get byte length
+local length = node:byte_length()
+```
+</CodeGroup>
+
+### Traversing the Tree
+
+<CodeGroup>
+```lua Children
+-- Get number of children
+local count = node:child_count()
+
+-- Get child by index (0-based)
+local child = node:child(0)
+
+-- Get named children only
+local named_count = node:named_child_count()
+local named_child = node:named_child(0)
+local all_named = node:named_children()
+
+-- Iterate over all children
+for child, field_name in node:iter_children() do
+  print(child:type(), field_name)
+end
+```
+
+```lua Parent and Siblings
+-- Get parent node
+local parent = node:parent()
+
+-- Get next sibling
+local next = node:next_sibling()
+local next_named = node:next_named_sibling()
+
+-- Get previous sibling
+local prev = node:prev_sibling()
+local prev_named = node:prev_named_sibling()
+```
+
+```lua Descendants
+-- Get smallest descendant in range
+local desc = node:descendant_for_range(
+  start_row, start_col, end_row, end_col
+)
+
+-- Get smallest named descendant
+local named_desc = node:named_descendant_for_range(
+  start_row, start_col, end_row, end_col
+)
+
+-- Get child containing descendant
+local child = node:child_with_descendant(descendant)
+```
+</CodeGroup>
+
+### Field Access
+
+```lua
+-- Get children by field name
+local nodes = node:field('parameters')
+
+for _, param_node in ipairs(nodes) do
+  print(vim.treesitter.get_node_text(param_node, 0))
+end
+```
+
+### Node State
+
+```lua
+-- Check if node has syntax errors
+if node:has_error() then
+  print("Syntax error in node")
+end
+
+-- Check if node has been edited
+if node:has_changes() then
+  print("Node has changes")
+end
+
+-- Check if node is extra (like comments)
+if node:extra() then
+  print("Node is extra")
+end
+
+-- Check if node is missing (inserted by parser)
+if node:missing() then
+  print("Node is missing")
+end
+```
+
+## LanguageTree Methods
+
+A `LanguageTree` contains a tree of parsers for a buffer.
+
+### Parsing
+
+```lua
+local parser = vim.treesitter.get_parser(0, 'lua')
+
+-- Parse entire buffer
+local trees = parser:parse()
+
+-- Parse specific range
+local trees = parser:parse({ {0, 0, 10, 0} })
+
+-- Async parsing with callback
+parser:parse(true, function(err, trees)
+  if err then
+    print("Parse error:", err)
+  else
+    print("Parsed", #trees, "trees")
+  end
+end)
+```
+
+### Tree Iteration
+
+```lua
+-- Iterate over all trees (including injections)
+parser:for_each_tree(function(tree, ltree)
+  local root = tree:root()
+  print(ltree:lang(), root:type())
+end)
+```
+
+### Language Information
+
+```lua
+-- Get language
+local lang = parser:lang()
+
+-- Get source (bufnr or string)
+local source = parser:source()
+
+-- Get children (injected languages)
+local children = parser:children()
+for lang_name, child_parser in pairs(children) do
+  print("Injected language:", lang_name)
+end
+```
+
+### Callbacks
+
+```lua
+parser:register_cbs({
+  on_changedtree = function(changes, tree)
+    print("Tree changed:", #changes, "ranges")
+  end,
+  
+  on_bytes = function(_, _, start_row, start_col, _, 
+                      old_row, old_col, _,
+                      new_row, new_col, _)
+    print("Buffer changed")
+  end,
+  
+  on_detach = function(bufnr)
+    print("Parser detached from buffer", bufnr)
+  end
+}, true)  -- recursive = true
+```
+
+## Query API
+
+See [Custom Queries](/treesitter/custom-queries) for detailed query API reference.
+
+## Language Registration
+
+### vim.treesitter.language.add()
+
+Load a parser by name or path.
+
+```lua
+-- Load parser from runtimepath
+if vim.treesitter.language.add('markdown') then
+  vim.treesitter.start(0, 'markdown')
+end
+
+-- Load from specific path
+vim.treesitter.language.add('python', {
+  path = "/path/to/python.so"
+})
+
+-- WASM parser
+vim.treesitter.language.add('python', {
+  path = "/path/to/python.wasm"
+})
+```
+
+### vim.treesitter.language.register()
+
+Register a parser for specific filetypes.
+
+```lua
+-- Use xml parser for svg and xslt files
+vim.treesitter.language.register('xml', { 'svg', 'xslt' })
+
+-- Use bash parser for zsh
+vim.treesitter.language.register('bash', 'zsh')
+```
+
+### vim.treesitter.language.get_lang()
+
+```lua
+-- Get language name for filetype
+local lang = vim.treesitter.language.get_lang('typescript')
+-- Returns: 'typescript'
+
+local lang = vim.treesitter.language.get_lang('xslt')
+-- Returns: 'xml' (if registered)
+```
+
+### vim.treesitter.language.inspect()
+
+```lua
+-- Inspect language parser
+local info = vim.treesitter.language.inspect('lua')
+
+print(info.version)      -- ABI version
+print(info.state_count)  -- Parser complexity measure
+
+-- List all node types
+for node_name, is_named in pairs(info.symbols) do
+  print(node_name, is_named)
+end
+
+-- List all fields
+for _, field_name in ipairs(info.fields) do
+  print(field_name)
+end
+```
+
+## Utility Functions
+
+### Position and Range Utilities
+
+```lua
+-- Check if node contains range
+local contains = vim.treesitter.node_contains(node, {
+  start_row, start_col, end_row, end_col
+})
+
+-- Check if position is in node
+local in_range = vim.treesitter.is_in_node_range(
+  node, line, col
+)
+
+-- Check if one node is ancestor of another
+local is_ancestor = vim.treesitter.is_ancestor(
+  possible_ancestor, possible_descendant
+)
+```
+
+### Capture Information
+
+```lua
+-- Get captures at cursor
+local captures = vim.treesitter.get_captures_at_cursor(0)
+for _, capture_name in ipairs(captures) do
+  print(capture_name)
+end
+
+-- Get captures at specific position
+local captures = vim.treesitter.get_captures_at_pos(0, row, col)
+for _, capture_info in ipairs(captures) do
+  print(capture_info.capture)  -- capture name
+  print(capture_info.lang)     -- language
+  print(capture_info.metadata) -- metadata table
+end
+```
+
+### Tree Inspection
+
+```lua
+-- Open interactive tree inspector
+vim.treesitter.inspect_tree()
+
+-- Or use the command
+vim.cmd('InspectTree')
+
+-- With options
+vim.treesitter.inspect_tree({
+  lang = 'lua',
+  bufnr = 0,
+  title = 'My Tree Inspector'
+})
+```
+
+<Note>
+In the tree inspector:
+- Press `a` to toggle anonymous nodes
+- Press `I` to toggle language display
+- Press `o` to toggle query editor
+- Press `<Enter>` to jump to node in source buffer
+- Use folding commands (`zo`, `zc`, etc.)
+</Note>
+
+## Best Practices
+
+<Warning>
+**Always parse before accessing nodes**
+
+Calling `get_node()` on an unparsed tree can yield invalid nodes. Always ensure the tree is parsed first:
+
+```lua
+local parser = vim.treesitter.get_parser(0)
+parser:parse()  -- Parse first!
+local node = vim.treesitter.get_node()
+```
+</Warning>
+
+<Tip>
+**Use callbacks for tree changes**
+
+Instead of polling for changes, register callbacks to be notified when the tree updates:
+
+```lua
+parser:register_cbs({
+  on_changedtree = function(changes)
+    -- React to tree changes
+  end
+})
+```
+</Tip>
+
+<Tip>
+**Throttle expensive operations**
+
+Don't perform expensive tree analysis in change callbacks. Use a timer to throttle updates:
+
+```lua
+local timer = vim.uv.new_timer()
+parser:register_cbs({
+  on_changedtree = function()
+    timer:stop()
+    timer:start(100, 0, vim.schedule_wrap(function()
+      -- Expensive analysis here
+    end))
+  end
+})
+```
+</Tip>
+
+## See Also
+
+- [Custom Queries](/treesitter/custom-queries) - Creating and using queries
+- [Code Folding](/treesitter/folds) - Treesitter-based folding
+- [Text Objects](/treesitter/textobjects) - Define custom text objects

@@ -1,0 +1,512 @@
+---
+title: Document Formatting
+description: Automatic code formatting using language servers
+---
+
+Neovim's LSP formatting capabilities allow you to format code using language servers. The formatting integrates with Neovim's `gq` operator through `formatexpr` and can be triggered manually or automatically on save.
+
+## Overview
+
+LSP formatting provides:
+- Whole document formatting (`textDocument/formatting`)
+- Range-based formatting (`textDocument/rangeFormatting`)
+- Format-on-type for specific trigger characters
+- Integration with `gq` operator
+- Multiple formatter support
+
+<Note>
+By default, `formatexpr` is set to `vim.lsp.formatexpr()` when a language server attaches, enabling `gq` to use LSP formatting.
+</Note>
+
+## Basic Usage
+
+### Format Entire Buffer
+
+```lua
+vim.lsp.buf.format()
+```
+
+Or use the default keymap:
+```vim
+" In normal mode, format with gq + motion
+gqip  " Format paragraph
+gqG   " Format from cursor to end of file
+```
+
+### Format Selection
+
+In Visual mode, format the selected text:
+
+```lua
+-- Select code in Visual mode, then:
+vim.lsp.buf.format()
+
+-- Or use gq:
+gq
+```
+
+### Manual Format Keymap
+
+<Steps>
+
+### Create formatting keymap
+
+```lua
+vim.keymap.set('n', '<leader>f', function()
+  vim.lsp.buf.format({ async = false })
+end, { desc = 'Format document' })
+```
+
+### For visual mode
+
+```lua
+vim.keymap.set('v', '<leader>f', function()
+  vim.lsp.buf.format({ async = false })
+end, { desc = 'Format selection' })
+```
+
+</Steps>
+
+## Format on Save
+
+### Synchronous Formatting
+
+Format before saving (blocks until complete):
+
+```lua
+vim.api.nvim_create_autocmd('BufWritePre', {
+  callback = function()
+    vim.lsp.buf.format({ async = false })
+  end
+})
+```
+
+### Asynchronous Formatting
+
+<Tip>
+Async formatting is faster but may save before formatting completes. Use for fast language servers only.
+</Tip>
+
+```lua
+vim.api.nvim_create_autocmd('BufWritePre', {
+  callback = function()
+    vim.lsp.buf.format({ async = true })
+  end
+})
+```
+
+### Conditional Format on Save
+
+Only format if the server supports it:
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    
+    if client:supports_method('textDocument/formatting') then
+      vim.api.nvim_create_autocmd('BufWritePre', {
+        buffer = args.buf,
+        callback = function()
+          vim.lsp.buf.format({
+            bufnr = args.buf,
+            id = client.id,
+            timeout_ms = 2000,
+          })
+        end
+      })
+    end
+  end
+})
+```
+
+## Filtering Formatters
+
+### By Client Name
+
+Use a specific formatter when multiple are available:
+
+```lua
+vim.lsp.buf.format({
+  name = 'lua_ls',  -- Only use lua_ls for formatting
+})
+```
+
+### By Client ID
+
+```lua
+vim.lsp.buf.format({
+  id = client_id,
+})
+```
+
+### Custom Filter Function
+
+Fine-grained control over which formatters to use:
+
+<CodeGroup>
+
+```lua title="Exclude specific formatter"
+vim.lsp.buf.format({
+  filter = function(client)
+    -- Never use TypeScript server for formatting
+    return client.name ~= 'ts_ls'
+  end
+})
+```
+
+```lua title="Prefer specific formatter"
+vim.lsp.buf.format({
+  filter = function(client)
+    -- Prefer prettier if available
+    local clients = vim.lsp.get_clients({ bufnr = 0, name = 'prettier' })
+    if #clients > 0 then
+      return client.name == 'prettier'
+    end
+    return true
+  end
+})
+```
+
+```lua title="Format by file type"
+vim.lsp.buf.format({
+  filter = function(client)
+    local filetype_formatters = {
+      lua = 'lua_ls',
+      python = 'ruff',
+      javascript = 'prettier',
+    }
+    local preferred = filetype_formatters[vim.bo.filetype]
+    return not preferred or client.name == preferred
+  end
+})
+```
+
+</CodeGroup>
+
+## Formatting Options
+
+### Standard Formatting Options
+
+Pass LSP formatting options:
+
+```lua
+vim.lsp.buf.format({
+  formatting_options = {
+    tabSize = 4,
+    insertSpaces = true,
+    trimTrailingWhitespace = true,
+    insertFinalNewline = true,
+    trimFinalNewlines = true,
+  }
+})
+```
+
+<Note>
+If not specified, options are derived from current Neovim settings (`expandtab`, `tabstop`, etc.).
+</Note>
+
+### Language-Specific Options
+
+Some servers support additional options:
+
+```lua
+-- Example for TypeScript
+vim.lsp.buf.format({
+  formatting_options = {
+    tabSize = 2,
+    insertSpaces = true,
+    -- TypeScript-specific options
+    semicolons = 'insert',
+    quoteStyle = 'single',
+  }
+})
+```
+
+## Range Formatting
+
+### Format Visual Selection
+
+```lua
+vim.keymap.set('v', '<leader>f', function()
+  local start_pos = vim.fn.getpos("'<")
+  local end_pos = vim.fn.getpos("'>")
+  
+  vim.lsp.buf.format({
+    range = {
+      ['start'] = { start_pos[2], start_pos[3] - 1 },
+      ['end'] = { end_pos[2], end_pos[3] - 1 },
+    }
+  })
+end)
+```
+
+### Format Specific Lines
+
+```lua
+-- Format lines 10-20
+vim.lsp.buf.format({
+  range = {
+    ['start'] = { 10, 0 },
+    ['end'] = { 20, 0 },
+  }
+})
+```
+
+### Multiple Ranges
+
+<Note>
+Requires server support for `textDocument/rangesFormatting`.
+</Note>
+
+```lua
+vim.lsp.buf.format({
+  range = {
+    { ['start'] = { 10, 0 }, ['end'] = { 15, 0 } },
+    { ['start'] = { 30, 0 }, ['end'] = { 35, 0 } },
+  }
+})
+```
+
+## Format Configuration
+
+### Timeout
+
+Set a timeout for formatting requests:
+
+```lua
+vim.lsp.buf.format({
+  timeout_ms = 2000,  -- Wait max 2 seconds
+})
+```
+
+### Buffer-Specific Formatting
+
+```lua
+vim.lsp.buf.format({
+  bufnr = bufnr,  -- Format specific buffer
+})
+```
+
+## Integration with formatexpr
+
+### Default Behavior
+
+The `gq` operator uses `formatexpr`, which is set to LSP formatting by default:
+
+```lua
+-- Check current formatexpr
+:verbose set formatexpr?
+-- Should show: formatexpr=v:lua.vim.lsp.formatexpr()
+```
+
+### Disable formatexpr
+
+Opt out of LSP formatting for `gq`:
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    vim.bo[args.buf].formatexpr = nil
+  end
+})
+```
+
+### Use gw Instead
+
+`gw` bypasses `formatexpr` and uses Vim's internal formatting:
+
+```vim
+gwip  " Format paragraph with Vim (not LSP)
+gqip  " Format paragraph with LSP
+```
+
+## Advanced Workflows
+
+### Format and Save
+
+Combine formatting with saving:
+
+```lua
+vim.keymap.set('n', '<leader>w', function()
+  vim.lsp.buf.format({ async = false })
+  vim.cmd('write')
+end, { desc = 'Format and save' })
+```
+
+### Conditional Formatting
+
+Format only if no errors exist:
+
+```lua
+vim.api.nvim_create_autocmd('BufWritePre', {
+  callback = function()
+    local errors = vim.diagnostic.get(0, {
+      severity = vim.diagnostic.severity.ERROR
+    })
+    
+    if #errors == 0 then
+      vim.lsp.buf.format({ async = false })
+    end
+  end
+})
+```
+
+### Multiple Formatters in Sequence
+
+Run formatters in order:
+
+```lua
+local function format_sequential(formatters)
+  for _, formatter_name in ipairs(formatters) do
+    local clients = vim.lsp.get_clients({
+      bufnr = 0,
+      name = formatter_name
+    })
+    
+    if #clients > 0 then
+      vim.lsp.buf.format({
+        name = formatter_name,
+        async = false
+      })
+    end
+  end
+end
+
+-- Format with isort then black for Python
+format_sequential({ 'isort', 'black' })
+```
+
+### Prettier Integration
+
+Example configuration for prettier:
+
+```lua
+vim.api.nvim_create_autocmd('BufWritePre', {
+  pattern = { '*.ts', '*.tsx', '*.js', '*.jsx', '*.css', '*.json' },
+  callback = function()
+    vim.lsp.buf.format({
+      filter = function(client)
+        return client.name == 'prettier'
+      end,
+      async = false,
+      timeout_ms = 2000,
+    })
+  end
+})
+```
+
+## Disable Formatting
+
+### Per Client
+
+Disable formatting capability for a specific client:
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    
+    -- Disable formatting for this client
+    if client.name == 'ts_ls' then
+      client.server_capabilities.documentFormattingProvider = false
+      client.server_capabilities.documentRangeFormattingProvider = false
+    end
+  end
+})
+```
+
+### Per Buffer
+
+```lua
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = 'markdown',
+  callback = function()
+    vim.b.formatting_disabled = true
+  end
+})
+
+vim.api.nvim_create_autocmd('BufWritePre', {
+  callback = function()
+    if not vim.b.formatting_disabled then
+      vim.lsp.buf.format({ async = false })
+    end
+  end
+})
+```
+
+## Troubleshooting
+
+### Check Formatting Support
+
+Verify the server supports formatting:
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    
+    print('Formatting:', client:supports_method('textDocument/formatting'))
+    print('Range formatting:', client:supports_method('textDocument/rangeFormatting'))
+  end
+})
+```
+
+### Debug Formatting
+
+Enable LSP logging:
+
+```lua
+vim.lsp.set_log_level('debug')
+-- Check the log at:
+-- :lua print(vim.lsp.get_log_path())
+```
+
+### Formatting Takes Too Long
+
+1. Increase timeout:
+```lua
+vim.lsp.buf.format({ timeout_ms = 5000 })
+```
+
+2. Use async formatting:
+```lua
+vim.lsp.buf.format({ async = true })
+```
+
+## API Reference
+
+### vim.lsp.buf.format()
+
+```lua
+vim.lsp.buf.format(opts)
+```
+
+**Parameters:**
+- `opts` (table|nil):
+  - `formatting_options` (table): LSP FormattingOptions
+  - `timeout_ms` (integer): Max wait time (default: 1000)
+  - `bufnr` (integer): Target buffer (default: current)
+  - `filter` (function): `function(client)` to filter formatters
+  - `async` (boolean): Don't block (default: false)
+  - `id` (integer): Use specific client ID
+  - `name` (string): Use specific client name
+  - `range` (table): Format specific range(s)
+
+### vim.lsp.formatexpr()
+
+Provides integration with `formatexpr` for the `gq` operator.
+
+```lua
+vim.lsp.formatexpr(opts)
+```
+
+**Parameters:**
+- `opts` (table|nil):
+  - `timeout_ms` (integer): Timeout for formatting requests
+
+## Related
+
+- [Code Actions](/lsp/code-actions) - Quick fixes and refactorings
+- [Diagnostics](/lsp/diagnostics) - Error and warning diagnostics
+- [gq Operator](https://neovim.io/doc/user/change.html#gq)

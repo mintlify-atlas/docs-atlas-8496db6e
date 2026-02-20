@@ -1,0 +1,371 @@
+---
+title: Connecting to Neovim via RPC
+description: Learn how to establish RPC connections to Neovim from external programs
+---
+
+There are several ways to connect to Neovim via RPC. This guide covers the most common connection methods and provides practical examples.
+
+## Connection Methods
+
+<Steps>
+  <Step title="Choose a connection type">
+    Decide which connection method fits your use case:
+    - **Named pipes/Unix sockets**: Most secure, recommended for local connections
+    - **TCP/IP sockets**: Useful for network access (less secure)
+    - **Embedded mode**: Start Nvim as a child process
+    - **Stdio channel**: Use stdin/stdout for communication
+  </Step>
+  
+  <Step title="Start Neovim with RPC enabled">
+    Configure Nvim to listen for connections using the appropriate method
+  </Step>
+  
+  <Step title="Connect from your client">
+    Use a MessagePack-RPC client library in your language of choice
+  </Step>
+</Steps>
+
+## Default RPC Socket
+
+Nvim creates a default RPC socket at startup, available via `v:servername`:
+
+```vim
+:echo v:servername
+" => /run/user/1000/nvim.12345.0
+```
+
+This socket is automatically created and is the easiest way to connect to a running Nvim instance.
+
+## TCP/IP Sockets
+
+To start Nvim with a TCP/IP socket, use the `--listen` flag:
+
+```bash
+nvim --listen 127.0.0.1:6666
+```
+
+<Warning>
+Localhost TCP sockets are generally less secure than named pipes and can lead to vulnerabilities like remote code execution. Use named pipes when possible.
+</Warning>
+
+You can start additional endpoints programmatically:
+
+```vim
+:call serverstart('127.0.0.1:7777')
+```
+
+## Named Pipes (Unix Sockets)
+
+The recommended approach for local connections:
+
+```bash
+nvim --listen /tmp/nvim.sock
+```
+
+Or start a named pipe from within Nvim:
+
+```vim
+:call serverstart('/tmp/nvim-custom.sock')
+```
+
+## Connecting from Different Languages
+
+### Python
+
+Using the `pynvim` package (recommended):
+
+<CodeGroup>
+```python Socket Connection
+from pynvim import attach
+
+# Connect to a named pipe/Unix socket
+nvim = attach('socket', path='/tmp/nvim.sock')
+
+# Execute commands
+nvim.command('echo "Hello from Python!"')
+
+# Get/set buffer content
+buffer = nvim.current.buffer
+buffer[0] = 'First line modified from Python'
+
+# Evaluate expressions
+result = nvim.eval('2 + 2')
+print(f"Result: {result}")  # => Result: 4
+```
+
+```python TCP Connection
+from pynvim import attach
+
+# Connect via TCP
+nvim = attach('tcp', address='127.0.0.1', port=6666)
+nvim.command('echo "Connected via TCP!"')
+```
+
+```python Embedded Mode
+from pynvim import attach
+
+# Start Nvim as a child process
+nvim = attach('child', argv=['nvim', '--embed', '--headless'])
+nvim.command('echo "Embedded Nvim!"')
+```
+</CodeGroup>
+
+<Note>
+Install pynvim: `pip install pynvim`
+</Note>
+
+### Ruby
+
+Using the `msgpack-rpc` gem:
+
+```ruby
+#!/usr/bin/env ruby
+require 'msgpack/rpc'
+require 'msgpack/rpc/transport/unix'
+
+# Connect to Unix socket
+nvim = MessagePack::RPC::Client.new(
+  MessagePack::RPC::UNIXTransport.new,
+  ENV['NVIM'] || '/tmp/nvim.sock'
+)
+
+# Execute a command
+nvim.call(:nvim_command, 'echo "Hello from Ruby!"')
+
+# Get buffer lines
+lines = nvim.call(:nvim_buf_get_lines, 0, 0, -1, false)
+puts "Buffer contents: #{lines}"
+
+# Set buffer lines
+nvim.call(:nvim_buf_set_lines, 0, 0, 1, false, ['New first line'])
+```
+
+<Note>
+Install msgpack-rpc: `gem install msgpack-rpc`
+</Note>
+
+### JavaScript/Node.js
+
+Using the `neovim` npm package:
+
+<CodeGroup>
+```javascript Socket Connection
+const { attach } = require('neovim');
+const net = require('net');
+
+// Connect to Unix socket
+const socket = net.connect('/tmp/nvim.sock');
+const nvim = attach({ socket });
+
+nvim.command('echo "Hello from Node.js!"').then(() => {
+  console.log('Command executed');
+});
+
+// Get current buffer
+nvim.buffer.then(buf => {
+  return buf.lines;
+}).then(lines => {
+  console.log('Buffer lines:', lines);
+});
+```
+
+```javascript Embedded Mode
+const { attach } = require('neovim');
+const child_process = require('child_process');
+
+// Start Nvim as child process
+const nvim_proc = child_process.spawn('nvim', ['--embed', '--headless'], {});
+const nvim = attach({ proc: nvim_proc });
+
+nvim.command('echo "Embedded Nvim from Node.js!"');
+```
+</CodeGroup>
+
+<Note>
+Install neovim package: `npm install neovim`
+</Note>
+
+## Embedding Nvim with jobstart()
+
+You can embed Nvim within Nvim and communicate using `rpcrequest()` and `rpcnotify()`:
+
+```vim
+" Start embedded Nvim instance
+let nvim = jobstart(['nvim', '--embed'], {'rpc': v:true})
+
+" Make synchronous request
+echo rpcrequest(nvim, 'nvim_eval', '"Hello " . "world!"')
+" => Hello world!
+
+" Make asynchronous notification
+call rpcnotify(nvim, 'nvim_command', 'echo "Async message"')
+
+" Clean up
+call jobstop(nvim)
+```
+
+## Interactive Testing with Python REPL
+
+The easiest way to test the API interactively:
+
+<Steps>
+  <Step title="Start Neovim">
+    ```bash
+    nvim --listen /tmp/nvim.sock
+    ```
+  </Step>
+  
+  <Step title="Connect from Python REPL">
+    ```python
+    >>> from pynvim import attach
+    >>> nvim = attach('socket', path='/tmp/nvim.sock')
+    ```
+  </Step>
+  
+  <Step title="Execute commands interactively">
+    ```python
+    >>> nvim.command('echo "hello world!"')
+    >>> nvim.current.buffer.name
+    '/path/to/file'
+    >>> nvim.current.buffer[:] = ['line 1', 'line 2', 'line 3']
+    >>> nvim.eval('2 + 2')
+    4
+    ```
+  </Step>
+</Steps>
+
+## Stdio Channel
+
+When Nvim is started with `--headless`, you can use stdin/stdout as a channel:
+
+```vim
+" uppercase.vim - Convert input to uppercase
+func! OnEvent(id, data, event)
+  if a:data == [""]
+    quit
+  end
+  call chansend(a:id, map(a:data, {i,v -> toupper(v)}))
+endfunc
+
+call stdioopen({'on_stdin': 'OnEvent'})
+```
+
+Run it:
+
+```bash
+nvim --headless --cmd "source uppercase.vim"
+# Type input, get uppercase output
+# hello
+# HELLO
+```
+
+## Channel Information
+
+You can inspect active channels:
+
+```vim
+" List all channels
+:echo nvim_list_chans()
+
+" Get info about a specific channel
+:echo nvim_get_chan_info(1)
+```
+
+Channel info includes:
+
+- `id`: Channel ID
+- `stream`: Type (stdio, stderr, socket, job)
+- `mode`: How data is interpreted (bytes, terminal, rpc)
+- `client`: Information about the peer (if set)
+
+## Connection Examples
+
+### Example: Simple Echo Server
+
+```python
+#!/usr/bin/env python3
+from pynvim import attach
+import sys
+
+def main():
+    # Connect to Nvim
+    nvim = attach('socket', path='/tmp/nvim.sock')
+    
+    # Listen for user input
+    while True:
+        try:
+            user_input = input('Command: ')
+            if user_input == 'quit':
+                break
+            
+            # Execute the command
+            nvim.command(user_input)
+            print('OK')
+        except Exception as e:
+            print(f'Error: {e}', file=sys.stderr)
+
+if __name__ == '__main__':
+    main()
+```
+
+### Example: Buffer Monitor
+
+```python
+#!/usr/bin/env python3
+from pynvim import attach
+import time
+
+def monitor_buffer(socket_path):
+    nvim = attach('socket', path=socket_path)
+    
+    # Get initial buffer state
+    buffer = nvim.current.buffer
+    last_lines = buffer[:]
+    
+    print(f"Monitoring buffer: {buffer.name}")
+    
+    while True:
+        time.sleep(1)
+        current_lines = buffer[:]
+        
+        if current_lines != last_lines:
+            print("Buffer changed!")
+            print(f"Lines: {len(current_lines)}")
+            last_lines = current_lines
+
+if __name__ == '__main__':
+    monitor_buffer('/tmp/nvim.sock')
+```
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Connection refused">
+    - Verify Nvim is running and listening on the expected socket/port
+    - Check the socket path: `echo v:servername` in Nvim
+    - Ensure you have permissions to access the socket file
+  </Accordion>
+  
+  <Accordion title="Import errors in Python">
+    - Install pynvim: `pip install pynvim`
+    - Ensure you're using Python 3.6 or later
+    - Check your virtual environment is activated if using one
+  </Accordion>
+  
+  <Accordion title="Socket file not found">
+    - The socket may be in `$XDG_RUNTIME_DIR` or `/tmp`
+    - Use `v:servername` to find the actual path
+    - Start Nvim with explicit `--listen` path for predictable location
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="MessagePack-RPC Protocol" icon="code" href="/rpc-api/msgpack-rpc">
+    Understand the underlying protocol
+  </Card>
+  <Card title="API Reference" icon="book" href="/api/global">
+    Browse available API functions
+  </Card>
+</CardGroup>

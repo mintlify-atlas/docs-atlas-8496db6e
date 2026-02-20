@@ -1,0 +1,281 @@
+---
+title: Syntax Highlighting
+description: Configure syntax highlighting with Tree-sitter in Neovim
+---
+
+Tree-sitter provides semantic syntax highlighting for Neovim by parsing code into an abstract syntax tree (AST) and applying highlight groups based on query patterns.
+
+## Enabling Highlighting
+
+Start Tree-sitter highlighting for a buffer using `vim.treesitter.start()`:
+
+```lua
+vim.treesitter.start(bufnr, 'lua')
+```
+
+To enable highlighting automatically for a filetype:
+
+```lua
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = 'lua',
+  callback = function(args)
+    vim.treesitter.start(args.buf, 'lua')
+  end
+})
+```
+
+<Note>
+By default, Tree-sitter highlighting disables regex syntax. To keep legacy syntax enabled, set `vim.bo.syntax = 'on'` after calling `start()`.
+</Note>
+
+## Writing Highlight Queries
+
+Highlight queries are stored in `queries/{lang}/highlights.scm` files. They match AST nodes to capture names that map to highlight groups.
+
+### Basic Query Pattern
+
+```query
+; Highlight function names
+(function_declaration
+  name: (identifier) @function)
+
+; Highlight keywords
+[
+  "if"
+  "else"
+  "while"
+] @keyword.conditional
+```
+
+### Real-World Examples
+
+From Lua's highlight query:
+
+```query
+; Keywords
+"return" @keyword.return
+
+[
+  "goto"
+  "in"
+  "local"
+] @keyword
+
+(while_statement
+  [
+    "while"
+    "do"
+    "end"
+  ] @keyword.repeat)
+
+(if_statement
+  [
+    "if"
+    "elseif"
+    "else"
+    "then"
+    "end"
+  ] @keyword.conditional)
+```
+
+From C's highlight query:
+
+```query
+; Variables
+((identifier) @variable
+  (#set! priority 95))
+
+; Type keywords
+[
+  "enum"
+  "struct"
+  "union"
+  "typedef"
+] @keyword.type
+
+; Control flow
+[
+  "if"
+  "else"
+  "case"
+  "switch"
+] @keyword.conditional
+```
+
+## Standard Capture Names
+
+Tree-sitter uses a standardized set of capture names prefixed with `@`. These map to highlight groups:
+
+<CodeGroup>
+```query Variables
+@variable                       ; variable names
+@variable.builtin               ; built-in variables (this, self)
+@variable.parameter             ; function parameters
+@variable.member                ; object/struct fields
+```
+
+```query Keywords
+@keyword                        ; general keywords
+@keyword.function               ; function definition keywords
+@keyword.return                 ; return keyword
+@keyword.repeat                 ; loop keywords (for, while)
+@keyword.conditional            ; conditionals (if, else)
+```
+
+```query Types
+@type                           ; type definitions
+@type.builtin                   ; built-in types
+@type.definition                ; type identifiers in definitions
+```
+
+```query Functions
+@function                       ; function definitions
+@function.builtin               ; built-in functions
+@function.call                  ; function calls
+@function.method                ; method definitions
+@function.method.call           ; method calls
+```
+</CodeGroup>
+
+## Highlight Priority
+
+Control highlight precedence with the `priority` metadata:
+
+```query
+; Give lower priority to generic identifiers
+((identifier) @variable
+  (#set! priority 95))
+
+; Higher priority for important nodes
+((super_important_node) @superimportant
+  (#set! priority 105))
+```
+
+Default priority is 100 (from `vim.hl.priorities.treesitter`).
+
+## Language-Specific Highlights
+
+Specialize highlights per language:
+
+```vim
+" Blue comments for C
+hi @comment.c guifg=Blue
+
+" Dark blue comments for Lua  
+hi @comment.lua guifg=DarkBlue
+
+" Link Java doc comments to String
+hi link @comment.documentation.java String
+```
+
+## Fallback System
+
+More specific groups fall back to generic ones:
+
+```query
+; @comment.documentation falls back to @comment if not defined
+(comment) @comment
+(doc_comment) @comment.documentation
+```
+
+## Spell Checking
+
+Enable spell checking for specific nodes:
+
+```query
+; Check spelling in comments
+(comment) @spell
+
+; Disable spell checking in code
+(string) @nospell
+```
+
+## Conceal
+
+Hide or replace text using the `conceal` metadata:
+
+```query
+; Hide code block delimiters
+((fenced_code_block_delimiter) @conceal
+  (#set! conceal ""))
+
+; Replace != with ≠ symbol
+("!=" @operator
+  (#set! conceal "≠"))
+
+; Conceal entire lines
+((comment) @comment @spell
+  (#set! conceal_lines ""))
+```
+
+<Note>
+Conceals respect the `conceallevel` and `concealcursor` options.
+</Note>
+
+## Custom Queries
+
+Override or extend runtime queries:
+
+```lua
+vim.treesitter.query.set('lua', 'highlights', [[
+  ;; inherits lua
+  (identifier) @spell
+]])
+```
+
+## Query Modelines
+
+Control query behavior with modeline comments:
+
+```query
+;; inherits: typescript,jsx
+;; extends
+
+; Your custom queries here
+```
+
+- `inherits`: Include queries from other languages
+- `extends`: Merge with existing queries instead of replacing
+
+## Inspecting Highlights
+
+Debug highlight captures:
+
+<Steps>
+  <Step title="Get captures at cursor">
+    ```lua
+    local captures = vim.treesitter.get_captures_at_cursor(0)
+    print(vim.inspect(captures))
+    ```
+  </Step>
+  
+  <Step title="Get captures at position">
+    ```lua
+    local captures = vim.treesitter.get_captures_at_pos(bufnr, row, col)
+    for _, capture in ipairs(captures) do
+      print(capture.capture, capture.lang, vim.inspect(capture.metadata))
+    end
+    ```
+  </Step>
+  
+  <Step title="Open tree inspector">
+    ```vim
+    :InspectTree
+    ```
+  </Step>
+</Steps>
+
+## Implementation Details
+
+The highlighter is implemented in `lua/vim/treesitter/highlighter.lua`. Key features:
+
+- **Incremental parsing**: Only re-parses changed regions
+- **Async parsing**: Parses in 3ms chunks to avoid blocking
+- **Decoration provider**: Uses `nvim_buf_set_extmark()` with priority 100
+- **Query caching**: Compiles and caches queries per language
+
+## See Also
+
+- [Writing Queries](/treesitter/queries) - Query syntax and predicates
+- [Language Injections](/treesitter/injections) - Multi-language highlighting
+- [Parser Management](/treesitter/parsers) - Installing and configuring parsers

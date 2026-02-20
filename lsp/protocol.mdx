@@ -1,0 +1,469 @@
+---
+title: LSP Protocol
+description: Language Server Protocol constants, types, and utilities
+---
+
+The `vim.lsp.protocol` module provides constants and utilities for working with the Language Server Protocol specification.
+
+## Protocol Constants
+
+Neovim provides enums for all LSP protocol constants with bidirectional lookup:
+
+```lua
+-- Access by name
+vim.lsp.protocol.TextDocumentSyncKind.Full  -- 1
+
+-- Access by value (reverse lookup)
+vim.lsp.protocol.TextDocumentSyncKind[1]  -- "Full"
+```
+
+### Diagnostic Severity
+
+Diagnostic severity levels:
+
+<ResponseField name="Error" type="1">
+  Reports an error
+</ResponseField>
+
+<ResponseField name="Warning" type="2">
+  Reports a warning
+</ResponseField>
+
+<ResponseField name="Information" type="3">
+  Reports information
+</ResponseField>
+
+<ResponseField name="Hint" type="4">
+  Reports a hint
+</ResponseField>
+
+```lua
+local severity = vim.lsp.protocol.DiagnosticSeverity
+
+if diagnostic.severity == severity.Error then
+  print('This is an error diagnostic')
+end
+
+print(severity[1])  -- "Error"
+```
+
+### Diagnostic Tags
+
+Additional diagnostic metadata:
+
+```lua
+local tags = vim.lsp.protocol.DiagnosticTag
+
+tags.Unnecessary  -- 1 (unused or unnecessary code)
+tags.Deprecated   -- 2 (deprecated or obsolete code)
+```
+
+### Message Type
+
+Message types for `window/showMessage`:
+
+```lua
+local msg_type = vim.lsp.protocol.MessageType
+
+msg_type.Error    -- 1
+msg_type.Warning  -- 2
+msg_type.Info     -- 3
+msg_type.Log      -- 4
+msg_type.Debug    -- 5
+```
+
+### Completion Item Kind
+
+Types of completion items:
+
+```lua
+local kind = vim.lsp.protocol.CompletionItemKind
+
+kind.Text          -- 1
+kind.Method        -- 2
+kind.Function      -- 3
+kind.Constructor   -- 4
+kind.Field         -- 5
+kind.Variable      -- 6
+kind.Class         -- 7
+kind.Interface     -- 8
+kind.Module        -- 9
+kind.Property      -- 10
+-- ... and more
+```
+
+Example usage:
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function()
+    local kind = vim.lsp.protocol.CompletionItemKind
+    
+    -- Filter to only show functions and methods
+    vim.lsp.handlers['textDocument/completion'] = function(err, result)
+      if not result then return end
+      
+      local items = result.items or result
+      local filtered = vim.tbl_filter(function(item)
+        return item.kind == kind.Function or item.kind == kind.Method
+      end, items)
+      
+      return filtered
+    end
+  end,
+})
+```
+
+### Symbol Kind
+
+Types of document/workspace symbols:
+
+```lua
+local sym = vim.lsp.protocol.SymbolKind
+
+sym.File          -- 1
+sym.Module        -- 2
+sym.Namespace     -- 3
+sym.Package       -- 4
+sym.Class         -- 5
+sym.Method        -- 6
+sym.Property      -- 7
+sym.Field         -- 8
+sym.Constructor   -- 9
+sym.Enum          -- 10
+sym.Interface     -- 11
+sym.Function      -- 12
+sym.Variable      -- 13
+sym.Constant      -- 14
+```
+
+### Text Document Sync Kind
+
+How text documents are synchronized:
+
+```lua
+local sync = vim.lsp.protocol.TextDocumentSyncKind
+
+sync.None         -- 0 (no sync)
+sync.Full         -- 1 (send full document)
+sync.Incremental  -- 2 (send only changes)
+```
+
+Check server sync mode:
+
+```lua
+local client = vim.lsp.get_clients()[1]
+local sync_kind = client.server_capabilities.textDocumentSync
+
+if sync_kind == vim.lsp.protocol.TextDocumentSyncKind.Incremental then
+  print('Server supports incremental sync')
+end
+```
+
+### Code Action Kind
+
+Categories of code actions:
+
+```lua
+local action = vim.lsp.protocol.CodeActionKind
+
+action.Empty                    -- ''
+action.QuickFix                 -- 'quickfix'
+action.Refactor                 -- 'refactor'
+action.RefactorExtract          -- 'refactor.extract'
+action.RefactorInline           -- 'refactor.inline'
+action.RefactorRewrite          -- 'refactor.rewrite'
+action.Source                   -- 'source'
+action.SourceOrganizeImports    -- 'source.organizeImports'
+```
+
+Filter code actions by kind:
+
+```lua
+-- Only show refactoring actions
+vim.lsp.buf.code_action({
+  context = {
+    only = { 'refactor' },
+  },
+})
+
+-- Organize imports
+vim.lsp.buf.code_action({
+  context = {
+    only = { 'source.organizeImports' },
+  },
+  apply = true,  -- Apply immediately if single action
+})
+```
+
+### Code Action Trigger Kind
+
+Why code actions were requested:
+
+```lua
+local trigger = vim.lsp.protocol.CodeActionTriggerKind
+
+trigger.Invoked    -- 1 (explicit request)
+trigger.Automatic  -- 2 (automatic, e.g., on selection change)
+```
+
+### Insert Text Format
+
+How completion text should be interpreted:
+
+```lua
+local format = vim.lsp.protocol.InsertTextFormat
+
+format.PlainText  -- 1
+format.Snippet    -- 2 (supports $1, ${2:default}, etc.)
+```
+
+### Document Highlight Kind
+
+Types of document highlights:
+
+```lua
+local highlight = vim.lsp.protocol.DocumentHighlightKind
+
+highlight.Text   -- 1 (textual occurrence)
+highlight.Read   -- 2 (read access)
+highlight.Write  -- 3 (write access)
+```
+
+### Error Codes
+
+LSP and JSON-RPC error codes:
+
+```lua
+local err = vim.lsp.protocol.ErrorCodes
+
+-- JSON-RPC errors
+err.ParseError           -- -32700
+err.InvalidRequest       -- -32600
+err.MethodNotFound       -- -32601
+err.InvalidParams        -- -32602
+err.InternalError        -- -32603
+
+-- LSP errors
+err.ServerNotInitialized -- -32002
+err.UnknownErrorCode     -- -32001
+err.RequestCancelled     -- -32800
+err.ContentModified      -- -32801
+```
+
+## Protocol Utilities
+
+### make_client_capabilities()
+
+Create default client capabilities:
+
+```lua
+local capabilities = vim.lsp.protocol.make_client_capabilities()
+
+-- Extend with custom capabilities
+capabilities.textDocument.completion.completionItem.snippetSupport = true
+capabilities.textDocument.semanticTokens.multilineTokenSupport = true
+
+vim.lsp.start({
+  cmd = { 'language-server' },
+  capabilities = capabilities,
+})
+```
+
+Default capabilities include:
+
+<AccordionGroup>
+  <Accordion title="Position Encodings">
+    ```lua
+    general = {
+      positionEncodings = { 'utf-8', 'utf-16', 'utf-32' },
+    }
+    ```
+  </Accordion>
+  
+  <Accordion title="Text Document">
+    ```lua
+    textDocument = {
+      diagnostic = { dynamicRegistration = true, ... },
+      completion = { completionItem = { ... }, ... },
+      hover = { contentFormat = { 'markdown', 'plaintext' } },
+      signatureHelp = { ... },
+      semanticTokens = { ... },
+      inlayHint = { ... },
+      -- ... and more
+    }
+    ```
+  </Accordion>
+  
+  <Accordion title="Workspace">
+    ```lua
+    workspace = {
+      applyEdit = true,
+      workspaceEdit = {
+        documentChanges = true,
+        resourceOperations = { 'create', 'rename', 'delete' },
+      },
+      configuration = true,
+    }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## LSP Types
+
+The protocol module also provides type annotations for LSP structures.
+
+### Position
+
+```lua
+---@class lsp.Position
+---@field line integer (0-indexed)
+---@field character integer (0-indexed)
+
+local pos = { line = 10, character = 5 }
+```
+
+### Range
+
+```lua
+---@class lsp.Range
+---@field start lsp.Position
+---@field end lsp.Position
+
+local range = {
+  start = { line = 0, character = 0 },
+  ['end'] = { line = 0, character = 10 },
+}
+```
+
+### Location
+
+```lua
+---@class lsp.Location
+---@field uri string
+---@field range lsp.Range
+
+local location = {
+  uri = 'file:///path/to/file.lua',
+  range = {
+    start = { line = 5, character = 0 },
+    ['end'] = { line = 5, character = 10 },
+  },
+}
+```
+
+### Diagnostic
+
+```lua
+---@class lsp.Diagnostic
+---@field range lsp.Range
+---@field severity? lsp.DiagnosticSeverity
+---@field code? integer|string
+---@field source? string
+---@field message string
+---@field tags? lsp.DiagnosticTag[]
+---@field relatedInformation? lsp.DiagnosticRelatedInformation[]
+
+local diagnostic = {
+  range = { ... },
+  severity = vim.lsp.protocol.DiagnosticSeverity.Error,
+  message = 'Undefined variable',
+  source = 'lua_ls',
+}
+```
+
+## Markup Content
+
+LSP supports different markup kinds:
+
+```lua
+local markup = vim.lsp.protocol.MarkupKind
+
+markup.PlainText  -- 'plaintext'
+markup.Markdown   -- 'markdown'
+```
+
+Create markup content:
+
+```lua
+local hover_content = {
+  kind = vim.lsp.protocol.MarkupKind.Markdown,
+  value = [[
+# Function: myFunc
+
+```lua
+function myFunc(arg1: string): boolean
+```
+
+Returns `true` if successful.
+  ]],
+}
+```
+
+## Working with Protocol Values
+
+### Convert Between Names and Values
+
+```lua
+-- Get severity name from number
+local severity_name = vim.lsp.protocol.DiagnosticSeverity[2]  -- "Warning"
+
+-- Get completion kind number from name
+local kind_num = vim.lsp.protocol.CompletionItemKind.Function  -- 3
+
+-- Useful for filtering
+local function is_error_diagnostic(diag)
+  return diag.severity == vim.lsp.protocol.DiagnosticSeverity.Error
+end
+```
+
+### Iterating Protocol Values
+
+```lua
+-- Get all completion kinds
+local kinds = vim.lsp.protocol.CompletionItemKind
+for name, value in pairs(kinds) do
+  if type(value) == 'number' then
+    print(name, value)
+  end
+end
+```
+
+## Custom Protocol Extensions
+
+Some servers provide custom protocol extensions:
+
+```lua
+-- rust-analyzer custom commands
+vim.lsp.commands['rust-analyzer.runSingle'] = function(command)
+  -- Handle custom command
+  print('Running:', command.title)
+end
+
+-- clangd custom capabilities
+local capabilities = vim.lsp.protocol.make_client_capabilities()
+capabilities.offsetEncoding = { 'utf-8', 'utf-16' }
+```
+
+## See Also
+
+<CardGroup cols={2}>
+  <Card title="Client" icon="server" href="/lsp/client">
+    LSP client lifecycle and methods
+  </Card>
+  <Card title="Handlers" icon="webhook" href="/lsp/handlers">
+    Request and notification handlers
+  </Card>
+  <Card title="Capabilities" icon="list-check" href="/lsp/capabilities">
+    Client and server capabilities
+  </Card>
+  <Card title="Diagnostics" icon="triangle-exclamation" href="/lsp/diagnostics">
+    Working with diagnostics
+  </Card>
+</CardGroup>
+
+## External Resources
+
+<Card title="LSP Specification" icon="book" href="https://microsoft.github.io/language-server-protocol/specifications/specification-current/">
+  Official Language Server Protocol specification
+</Card>

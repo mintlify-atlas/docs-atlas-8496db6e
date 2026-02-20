@@ -1,0 +1,373 @@
+---
+title: Neovim Architecture
+description: Understanding Neovim's architecture, internal concepts, and design principles
+---
+
+# Neovim Architecture
+
+This guide provides an overview of how Neovim is structured internally, its design principles, and how different components fit together.
+
+## Design Goals
+
+Neovim's design goals guide all development decisions. Most important things come first, and some items intentionally conflict—a balance must be found.
+
+### Nvim is... Improved
+
+The Neo bits of Nvim should make it a better Vim, without becoming a completely different editor.
+
+- In matters of taste, prefer Vim/Unix tradition
+- There is no limit to features that can be added
+- Backwards compatibility is a feature—the RPC API should never break
+
+### Nvim is... Well Documented
+
+- A feature that isn't documented is a useless feature
+- Documentation should be comprehensive and understandable
+- Use examples to illustrate concepts
+- Keep text concise—less documentation means items are easier to find
+
+### Nvim is... Fast and Small
+
+- Keep Vim usable on older systems
+- Startup time must be short
+- Commands must work efficiently
+- Minimize communication overhead for remote connections
+- Work well together with other programs ("composability")
+
+### Nvim is... Maintainable
+
+- Source code should not become a mess—it should be reliable
+- Use comments in a useful way (not just quoting function names)
+- Porting to another platform should be easy
+- Use object-oriented principles: put data and code together
+
+### Nvim is... NOT
+
+Nvim is not an operating system; instead it should be composed with other tools or hosted as a component. 
+
+> "Unlike Emacs, Nvim does not include the kitchen sink... but it's good for plumbing." - Marvim
+
+## Project Layout
+
+### C Code
+
+Neovim C code lives in `src/nvim/`:
+
+- Includes forked third-party components we fully "own" (no longer track upstream)
+  - `vterm/` - Terminal emulator
+  - `tui/termkey/` - Terminal key handling
+- Vendored third-party components in `src/*`:
+  - `src/tee/` and `src/xxd/` - Shipped with Windows artifact
+  - `src/cjson/` and `src/mpack/` - Included with Nvim itself, synced from upstream
+
+#### Generated C Files
+
+Filename conventions hint at their purpose:
+
+- `*.c`, `*.generated.c` - Full C files with all includes
+- `*.c.h` - Parametrized C files requiring macros before use
+- `*.h` - Full headers with all includes
+- `*.h.generated.h` - Exported functions' declarations
+- `*.c.generated.h` - Static functions' declarations
+
+### Lua Code
+
+Lua code lives in one of four places:
+
+<Steps>
+
+### Plugins
+
+Not everything needs to live on `vim.*`. Plugins are the correct model for non-essential features:
+
+- **Opt-out**: `runtime/plugin/`
+- **Opt-in**: `runtime/pack/dist/opt/`
+
+Examples: "editorconfig", "comment"
+
+### Runtime Modules
+
+`runtime/lua/vim/` - Lazy-loaded modules
+
+Examples: `treesitter`, `lpeg`
+
+### Shared Core
+
+`runtime/lua/vim/_core/shared.lua` - Pure Lua functions always available
+
+Used in the test runner and worker threads/processes launched from Nvim.
+
+### Eager-Loaded Core
+
+`runtime/lua/vim/_core/` - Eager-loaded code that directly interacts with editor state
+
+Only available in the main thread.
+
+</Steps>
+
+<Note>
+Compatibility with Vim's `if_lua` is explicitly a non-goal.
+</Note>
+
+### Built-in Lua Modules
+
+Lua modules necessary even if VIMRUNTIME is invalid must be compiled into the `nvim` binary:
+
+- **Private modules**: Put in `runtime/lua/vim/_core/`
+- **Public modules**: Choose a filepath in `runtime/lua/vim/` and add it to `VIM_MODULE_FILE` in `src/nvim/CMakeLists.txt`
+
+## Data Structures
+
+Neovim uses several key data structures:
+
+- **StringBuilder** - For building strings
+- **kvec** or **garray.c** - For dynamic lists/vectors
+- **queue_defs.h** - For intrusive linked lists (use sparingly)
+
+### Buffer Text Storage
+
+Buffer text is stored as a tree of line segments, defined in `src/nvim/memline.c`. The central idea is found in `ml_find_line`.
+
+### Editor Concepts as Data
+
+Many editor concepts are defined as Lua data files:
+
+- Events (autocmds): `src/nvim/auevents.lua`
+- Ex (cmdline) commands: `src/nvim/ex_cmds.lua`
+- Options: `src/nvim/options.lua`
+- Vimscript functions: `src/nvim/eval.lua`
+- v: variables: `src/nvim/vvars.lua`
+
+## Events System
+
+### Editor Events (Autocmds)
+
+Editor events (historically called "autocmds") are high-level events for use by plugins, user config, and the Nvim editor.
+
+New editor events should be implemented using `aucmd_defer()` when possible, so they are processed in a predictable manner, avoiding crashes and race conditions.
+
+**Example:** See `do_markset_autocmd` for a reference implementation.
+
+### UI Events
+
+UI events are a particular RPC event packaged in a generic `redraw` notification. They can also be listened to in-process via `vim.ui_attach()`.
+
+**Key characteristics:**
+- UI events are deferred to UIs, which implies a deepcopy of the UI event data
+- Defined in `src/nvim/api/ui_events.in.h`
+- Autogenerated by `src/gen/gen_api_ui_events.lua`
+
+**Source files:**
+1. `src/nvim/ui.*` - Calls handler functions of registered UI structs
+2. `src/nvim/api/ui.*` - Forwards messages over msgpack-rpc to remote UIs
+
+## The Event Loop
+
+The internal, low-level, libuv event-loop is used to schedule arbitrary work in a predictable way.
+
+### Async Event Support
+
+Nvim supports handling arbitrary asynchronous events:
+
+- RPC requests
+- Job control callbacks
+- Timers
+
+Instead of a simple read-key loop:
+
+```python
+def state_enter(on_state, data):
+    do
+        key = readkey()           # Read a key from the user
+    while on_state(data, key)     # Invoke callback for the current state
+```
+
+Nvim uses a more flexible event loop:
+
+```python
+def state_enter(on_state, data):
+    do
+        event = read_next_event() # Read an event from the OS
+    while on_state(data, event)   # Invoke callback for current state
+```
+
+The `read_next_event()` part is internally implemented by libuv, the platform layer used by Nvim.
+
+### Main Loop Structure
+
+The `Loop` structure abstracts multiple queues into one loop:
+
+```c
+uv_loop_t uv;
+MultiQueue *events;
+MultiQueue *thread_events;
+MultiQueue *fast_events;
+```
+
+`loop_poll_events` checks `Loop.uv` and `Loop.fast_events` whenever Nvim is idle, and also at `os_breakcheck` intervals.
+
+**MultiQueue** allows attaching throw-away "child queues" trivially. For example, `do_os_system()` creates a child queue for every spawned process.
+
+## Nvim Lifecycle
+
+### State Machine Model
+
+Vim/Nvim behaves as an input-driven state machine (more specifically, a pushdown automaton requiring a stack for transitioning back from states).
+
+**Example editing session:**
+
+1. Displays welcome screen
+2. User types `:` → enters command-line mode
+3. User types `edit README.txt<CR>` → opens file, returns to normal mode
+4. User types `G` → navigates to end of file
+5. User types `5dw` → deletes 5 words
+6. User types `gg` → goes to beginning of file
+7. User types `iword<ESC>` → inserts "word", returns to normal mode
+
+### Program Loop
+
+Each state is entered by calling `state_enter` with a state-specific callback and data:
+
+```python
+def state_enter(state_callback, data):
+    do
+        key = readkey()                 # read a key from the user
+    while state_callback(data, key)     # invoke the callback for the current state
+```
+
+### Key Functions to Explore
+
+Recommended reading order for understanding the code:
+
+<Steps>
+
+### state_enter() Function
+
+`state.c` - The actual program loop using `VimState` structure
+
+### main() Function
+
+`main.c` - After startup, `normal_enter` is called to enter normal mode
+
+### normal_enter() Function
+
+`normal.c` - Wrapper for setting up NormalState structure
+
+### normal_check() Function
+
+`normal.c` - Called before each iteration of normal mode
+
+### normal_execute() Function
+
+`normal.c` - Called when a key is read in normal mode
+
+</Steps>
+
+### Other Modes
+
+The structure described for normal mode is used for other modes:
+
+- **Command-line mode**: `command_line_{enter,check,execute}()` in `ex_getln.c`
+- **Insert mode**: `insert_{enter,check,execute}()` in `edit.c`
+- **Terminal mode**: `terminal_{enter,execute}()` in `terminal.c`
+
+## Important Variables
+
+- **State** - Current mode (`MODE_NORMAL`, `MODE_INSERT`, `MODE_CMDLINE`, etc.)
+- **curwin** - Current window
+- **curbuf** - Current buffer
+- **globals.h** - All global variables are declared here
+
+## API Architecture
+
+### API Levels
+
+- **API (libnvim/RPC)**: Exposes low-level internals or fundamental functionality needed by clients or C consumers
+- **Lua stdlib**: High-level functionality that builds on top of the API
+
+### Fast API Functions
+
+API functions may be marked as `api-fast`, meaning they are safe to call in Lua callbacks and other scenarios.
+
+<Warning>
+A function CANNOT be marked as "fast" if it could trigger `os_breakcheck()`, which may "yield" the current execution and start a new execution of code not expecting this.
+</Warning>
+
+**Common examples of non-fast code:**
+- Regexp matching
+- Wildcard expansion
+- Expression evaluation
+
+## Provider Framework
+
+A primary goal of Nvim is to allow extension of the editor without special knowledge in the core. Some core functions are delegated to "providers" implemented as external scripts.
+
+**Examples:**
+
+1. **Clipboard**: Vim has 1k+ lines of C code for clipboard logic. Nvim uses shell commands like `xclip` or `pbcopy`/`pbpaste`.
+2. **Python scripting**: Vim has ~9.5k lines of C code. Nvim uses an external host process in ~2k lines of Python.
+
+### Provider Functions
+
+The provider framework invokes Vimscript from C:
+
+- `eval_call_provider({name}, {method}, {arguments}, {discard})` - Calls `provider#{name}#Call`
+- `eval_has_provider({name})` - Checks the `g:loaded_{name}_provider` variable
+
+### Provider Reload
+
+To reload a provider:
+
+```vim
+:unlet g:loaded_clipboard_provider
+:runtime autoload/provider/clipboard.vim
+```
+
+## Screen Updates
+
+Updating the screen is mostly postponed until a command or sequence of commands has finished.
+
+**Update flow:**
+1. `update_screen()` is called
+2. Calls `win_update()` for every window
+3. Each `win_update()` calls `win_line()` for every line
+
+<Note>
+See the start of `drawscreen.c` for more detailed explanations.
+</Note>
+
+## Command Processing
+
+### Ex Commands
+
+Ex commands are handled by `do_cmdline()`:
+
+- Does generic parsing of the `:` command line
+- Calls `do_one_cmd()` for each separate command
+- Takes care of while loops
+
+`do_one_cmd()` parses the range and generic arguments, passes them in `exarg_t` to the function that handles the command.
+
+The `:` commands are listed in `ex_cmds.lua`.
+
+### Normal Mode Commands
+
+Normal mode commands are handled by `normal_cmd()`:
+
+- Handles optional count and extra character for some commands
+- Parameters passed in a `cmdarg_T` to the function handling the command
+- Table `nv_cmds` in `normal.c` lists the first character of every command
+
+### Insert Mode
+
+When doing an `i` or `a` command, `normal_cmd()` calls the `edit()` function:
+
+- Contains a loop that waits for the next character and handles it
+- Returns when leaving Insert mode
+
+## Resources
+
+- [Developer Documentation](https://neovim.io/doc/user/dev.html)
+- [Architecture Documentation](https://neovim.io/doc/user/dev_arch.html)
+- [Design Goals](https://neovim.io/doc/user/dev.html#design-goals)
+- [Source Code Browser](https://sourcegraph.com/github.com/neovim/neovim)

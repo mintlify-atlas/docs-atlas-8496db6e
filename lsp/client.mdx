@@ -1,0 +1,357 @@
+---
+title: LSP Client
+description: Understanding the LSP client lifecycle, state management, and core operations
+---
+
+The `vim.lsp.Client` object represents a connection to a language server process. Each client manages communication, state, and capabilities for one or more buffers.
+
+## Client Structure
+
+A client contains the following key fields:
+
+<ResponseField name="id" type="integer">
+  Unique identifier allocated to the client
+</ResponseField>
+
+<ResponseField name="name" type="string">
+  Client name (from config or derived from cmd)
+</ResponseField>
+
+<ResponseField name="attached_buffers" type="table<integer, true>">
+  Map of buffer numbers where this client is attached
+</ResponseField>
+
+<ResponseField name="capabilities" type="lsp.ClientCapabilities">
+  Client capabilities sent to the server at startup
+</ResponseField>
+
+<ResponseField name="server_capabilities" type="lsp.ServerCapabilities">
+  Server capabilities received during initialization
+</ResponseField>
+
+<ResponseField name="offset_encoding" type="'utf-8'|'utf-16'|'utf-32'">
+  Encoding used for position calculations (default: `utf-16`)
+</ResponseField>
+
+<ResponseField name="config" type="vim.lsp.ClientConfig">
+  Copy of the configuration passed to `vim.lsp.start()`
+</ResponseField>
+
+<ResponseField name="requests" type="table<integer, table>">
+  Pending requests in flight to the server
+</ResponseField>
+
+<ResponseField name="progress" type="vim.Ringbuf">
+  Ring buffer containing progress messages from the server
+</ResponseField>
+
+## Client Lifecycle
+
+### 1. Creation and Initialization
+
+Clients are created via `vim.lsp.start()` or automatically by `vim.lsp.enable()`:
+
+```lua
+local client_id = vim.lsp.start({
+  name = 'my-server',
+  cmd = { 'language-server' },
+  root_dir = vim.fs.root(0, { '.git' }),
+})
+```
+
+During initialization:
+1. Client sends `initialize` request to server
+2. Server responds with `InitializeResult` containing `capabilities`
+3. Client stores `server_capabilities`
+4. Client sends `initialized` notification
+5. `on_init` callbacks are invoked
+
+### 2. Attachment to Buffers
+
+After initialization, the client attaches to buffers:
+
+```lua
+vim.lsp.buf_attach_client(bufnr, client_id)
+```
+
+When attached:
+- Client sends `textDocument/didOpen` notification
+- Client tracks buffer changes and sends `textDocument/didChange`
+- `on_attach` callbacks are invoked
+- `LspAttach` autocmd fires
+
+### 3. Active State
+
+While active, the client:
+- Handles requests and notifications from the server
+- Sends requests based on user actions
+- Maintains synchronization with buffer contents
+- Tracks progress and diagnostics
+
+### 4. Detachment and Shutdown
+
+Clients can be detached from buffers or stopped entirely:
+
+```lua
+-- Detach from a buffer
+vim.lsp.buf_detach_client(bufnr, client_id)
+
+-- Stop the client (all buffers)
+client:stop()
+```
+
+Shutdown sequence:
+1. Client sends `textDocument/didClose` for each buffer
+2. Client sends `shutdown` request
+3. Client waits for response
+4. Client sends `exit` notification
+5. Server process terminates
+6. `on_exit` callbacks are invoked
+7. `LspDetach` autocmd fires for each buffer
+
+## Client Methods
+
+The client object provides methods for interacting with the server.
+
+### request()
+
+Send a request to the server:
+
+```lua
+client:request(method, params, handler, bufnr)
+```
+
+<CodeGroup>
+```lua Example: Go to Definition
+local client = vim.lsp.get_clients()[1]
+
+client:request('textDocument/definition', {
+  textDocument = vim.lsp.util.make_text_document_params(),
+  position = vim.lsp.util.make_position_params().position,
+}, function(err, result, ctx)
+  if err then
+    vim.notify('Error: ' .. err.message, vim.log.levels.ERROR)
+    return
+  end
+  if result then
+    vim.lsp.util.jump_to_location(result[1], client.offset_encoding)
+  end
+end, vim.api.nvim_get_current_buf())
+```
+
+```lua Example: Workspace Symbols
+client:request('workspace/symbol', {
+  query = 'MyClass',
+}, function(err, result)
+  if result then
+    for _, symbol in ipairs(result) do
+      print(symbol.name, symbol.kind)
+    end
+  end
+end)
+```
+</CodeGroup>
+
+### notify()
+
+Send a notification (no response expected):
+
+```lua
+client:notify(method, params)
+```
+
+```lua
+-- Notify server of configuration change
+client:notify('workspace/didChangeConfiguration', {
+  settings = {
+    python = {
+      analysis = {
+        typeCheckingMode = 'strict',
+      },
+    },
+  },
+})
+```
+
+### supports_method()
+
+Check if the server supports a specific method:
+
+```lua
+if client:supports_method('textDocument/formatting') then
+  vim.lsp.buf.format()
+end
+```
+
+```lua Example: Conditional Keymaps
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    local bufnr = args.buf
+    
+    if client:supports_method('textDocument/rename') then
+      vim.keymap.set('n', '<leader>rn', vim.lsp.buf.rename, { buffer = bufnr })
+    end
+    
+    if client:supports_method('textDocument/codeAction') then
+      vim.keymap.set('n', '<leader>ca', vim.lsp.buf.code_action, { buffer = bufnr })
+    end
+  end,
+})
+```
+
+### stop()
+
+Stop the client and terminate the server:
+
+```lua
+client:stop()
+
+-- Force immediate termination
+client:stop(true)
+```
+
+## Getting Clients
+
+### By ID
+
+```lua
+local client = vim.lsp.get_client_by_id(client_id)
+if client then
+  print(client.name, client.server_capabilities)
+end
+```
+
+### By Filter
+
+```lua
+-- All clients
+local all_clients = vim.lsp.get_clients()
+
+-- Clients attached to current buffer
+local buf_clients = vim.lsp.get_clients({ bufnr = 0 })
+
+-- Clients by name
+local ts_clients = vim.lsp.get_clients({ name = 'ts_ls' })
+
+-- Clients supporting a method
+local fmt_clients = vim.lsp.get_clients({ method = 'textDocument/formatting' })
+```
+
+## Client Configuration
+
+The `vim.lsp.ClientConfig` table passed to `vim.lsp.start()` controls client behavior:
+
+<ParamField path="cmd" type="string[]|function" required>
+  Command to launch the server or function returning RPC client
+</ParamField>
+
+<ParamField path="cmd_cwd" type="string">
+  Directory to launch the cmd process (default: cwd)
+</ParamField>
+
+<ParamField path="cmd_env" type="table">
+  Environment variables for the LSP process
+  
+  ```lua
+  cmd_env = { PORT = '8080', DEBUG = '1' }
+  ```
+</ParamField>
+
+<ParamField path="detached" type="boolean" default="true">
+  Run server in separate process group
+</ParamField>
+
+<ParamField path="exit_timeout" type="integer|boolean" default="false">
+  Milliseconds to wait before force-killing server after shutdown
+</ParamField>
+
+<ParamField path="init_options" type="table">
+  Passed in the initialization request as `initializationOptions`
+</ParamField>
+
+<ParamField path="on_attach" type="function|function[]">
+  Callback(s) invoked when client attaches to a buffer
+  
+  ```lua
+  on_attach = function(client, bufnr)
+    vim.bo[bufnr].omnifunc = 'v:lua.vim.lsp.omnifunc'
+  end
+  ```
+</ParamField>
+
+<ParamField path="on_init" type="function|function[]">
+  Callback(s) invoked after LSP initialize
+  
+  ```lua
+  on_init = function(client, init_result)
+    print('Server version:', init_result.serverInfo.version)
+  end
+  ```
+</ParamField>
+
+<ParamField path="on_exit" type="function|function[]">
+  Callback(s) invoked when client exits
+  
+  ```lua
+  on_exit = function(code, signal, client_id)
+    print('Client', client_id, 'exited with code', code)
+  end
+  ```
+</ParamField>
+
+<ParamField path="before_init" type="function">
+  Modify initialization params before sending
+  
+  ```lua
+  before_init = function(params, config)
+    params.processId = vim.NIL
+  end
+  ```
+</ParamField>
+
+<ParamField path="flags" type="table">
+  Experimental flags:
+  - `allow_incremental_sync` (default: `true`)
+  - `debounce_text_changes` (default: `150`ms)
+</ParamField>
+
+## Client State
+
+Monitor client state through its fields:
+
+```lua
+local client = vim.lsp.get_clients({ name = 'lua_ls' })[1]
+
+-- Check if initialized
+if client.initialized then
+  print('Client is ready')
+end
+
+-- View pending requests
+for id, request in pairs(client.requests) do
+  print('Request', id, request.method, request.type)
+end
+
+-- Check attached buffers
+for bufnr in pairs(client.attached_buffers) do
+  print('Attached to buffer', bufnr)
+end
+```
+
+## See Also
+
+<CardGroup cols={2}>
+  <Card title="Configuration" icon="gear" href="/lsp/configuration">
+    Configure LSP servers
+  </Card>
+  <Card title="Handlers" icon="webhook" href="/lsp/handlers">
+    Request and notification handlers
+  </Card>
+  <Card title="Capabilities" icon="list-check" href="/lsp/capabilities">
+    Client and server capabilities
+  </Card>
+  <Card title="Protocol" icon="network-wired" href="/lsp/protocol">
+    LSP protocol details
+  </Card>
+</CardGroup>

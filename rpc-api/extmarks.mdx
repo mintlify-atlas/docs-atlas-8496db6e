@@ -1,0 +1,585 @@
+---
+title: Extmarks API
+description: Extended marks for buffer annotations, virtual text, and decorations
+---
+
+Extended marks (extmarks) are buffer annotations that automatically track text changes. They enable features like inline diagnostics, virtual text, and persistent highlighting.
+
+## Overview
+
+Extmarks represent buffer annotations at specific positions. Unlike traditional marks:
+- They track text edits automatically (migrate on insert/delete)
+- Support arbitrary metadata and decorations
+- Can span ranges (start and end positions)
+- Persist through undo/redo
+
+## Namespaces
+
+Extmarks are organized by namespaces, allowing plugins to manage their own marks independently.
+
+### Creating Namespaces
+
+```lua
+local ns_id = vim.api.nvim_create_namespace('my-plugin')
+```
+
+<ParamField path="name" type="string" required>
+  Namespace name (empty string for anonymous namespace)
+</ParamField>
+
+**Returns:** Namespace ID (integer)
+
+Namespaces with the same name return the same ID:
+
+```lua
+local ns1 = vim.api.nvim_create_namespace('diagnostics')
+local ns2 = vim.api.nvim_create_namespace('diagnostics')  
+assert(ns1 == ns2)  -- Same ID
+```
+
+### Getting Namespaces
+
+```lua
+local namespaces = vim.api.nvim_get_namespaces()
+-- Returns: { ['my-plugin'] = 1, ['diagnostics'] = 2, ... }
+```
+
+## Position and Gravity
+
+Extmarks exist **between** characters, not on them:
+
+```
+f o o b a r      line contents
+0 1 2 3 4 5      character positions (0-based)
+0 1 2 3 4 5 6    extmark positions (0-based)
+```
+
+Extmarks have **forward gravity** by default: inserting text at the mark position pushes it forward:
+
+```
+f o o|b a r      cursor at position 3
+         ^       extmark at position 3
+
+f o o z|b a r    after typing 'z'
+           ^     extmark moved to position 4
+```
+
+## Creating Extmarks
+
+Use `nvim_buf_set_extmark()` to create or update marks:
+
+```lua
+local mark_id = vim.api.nvim_buf_set_extmark(buffer, ns_id, line, col, opts)
+```
+
+<ParamField path="buffer" type="integer" required>
+  Buffer handle (0 for current buffer)
+</ParamField>
+
+<ParamField path="ns_id" type="integer" required>
+  Namespace ID from `nvim_create_namespace()`
+</ParamField>
+
+<ParamField path="line" type="integer" required>
+  Line number (0-indexed)
+</ParamField>
+
+<ParamField path="col" type="integer" required>
+  Column number (0-indexed)
+</ParamField>
+
+<ParamField path="opts" type="dict">
+  Optional parameters (see below)
+</ParamField>
+
+**Returns:** Mark ID (integer)
+
+### Basic Example
+
+```lua
+local ns = vim.api.nvim_create_namespace('demo')
+local buf = vim.api.nvim_get_current_buf()
+
+-- Create mark at line 5, column 10
+local mark_id = vim.api.nvim_buf_set_extmark(buf, ns, 5, 10, {})
+
+print('Created mark:', mark_id)  -- e.g., 1
+```
+
+## Extmark Options
+
+### Range Marks
+
+Create marks spanning multiple lines/columns:
+
+<ParamField path="end_row" type="integer">
+  Ending line (0-indexed, inclusive)
+</ParamField>
+
+<ParamField path="end_col" type="integer">
+  Ending column (0-indexed, exclusive)
+</ParamField>
+
+```lua
+-- Highlight lines 5-7, columns 10-20
+local id = vim.api.nvim_buf_set_extmark(buf, ns, 5, 10, {
+  end_row = 7,
+  end_col = 20,
+  hl_group = 'Search'
+})
+```
+
+### Highlighting
+
+<ParamField path="hl_group" type="string|integer|array">
+  Highlight group (name, ID, or array of groups). Multiple groups are stacked with highest priority last.
+</ParamField>
+
+<ParamField path="hl_eol" type="boolean" default="false">
+  For multiline highlights, continue highlight to end of screen line
+</ParamField>
+
+<ParamField path="hl_mode" type="string" default="replace">
+  How to combine with text highlights:
+  - `"replace"`: Only show virtual text color
+  - `"combine"`: Combine with background
+  - `"blend"`: Blend with background
+</ParamField>
+
+**Example: Multiple highlight groups**
+
+```lua
+vim.api.nvim_buf_set_extmark(buf, ns, 10, 0, {
+  end_col = -1,  -- Entire line
+  hl_group = {'ErrorMsg', 'Bold'}  -- Stack highlights
+})
+```
+
+### Virtual Text
+
+Display text that isn't in the buffer:
+
+<ParamField path="virt_text" type="array">
+  Array of `[text, highlight]` tuples. Highlight can be a string (group name), integer (group ID), or array of highlights to stack.
+</ParamField>
+
+<ParamField path="virt_text_pos" type="string" default="eol">
+  Position:
+  - `"eol"`: After end of line (default)
+  - `"overlay"`: Over specified column
+  - `"right_align"`: Right-aligned in window
+  - `"eol_right_align"`: After EOL, right-aligned
+  - `"inline"`: Inline, shifting buffer text right
+</ParamField>
+
+<ParamField path="virt_text_win_col" type="integer">
+  Fixed window column position (overrides `virt_text_pos`)
+</ParamField>
+
+<ParamField path="virt_text_hide" type="boolean" default="false">
+  Hide virtual text when background text is selected or hidden
+</ParamField>
+
+<ParamField path="virt_text_repeat_linebreak" type="boolean" default="false">
+  Repeat virtual text on wrapped lines
+</ParamField>
+
+**Examples:**
+
+```lua
+-- Diagnostic message at end of line
+vim.api.nvim_buf_set_extmark(buf, ns, 42, 0, {
+  virt_text = {{'⚠ Undefined variable', 'DiagnosticWarn'}},
+  virt_text_pos = 'eol'
+})
+
+-- Inline type annotation
+vim.api.nvim_buf_set_extmark(buf, ns, 10, 15, {
+  virt_text = {{': string', 'Comment'}},
+  virt_text_pos = 'inline'
+})
+
+-- Multiple highlight groups stacked
+vim.api.nvim_buf_set_extmark(buf, ns, 5, 0, {
+  virt_text = {{'Important', {'ErrorMsg', 'Bold', 'Underline'}}}
+})
+```
+
+### Virtual Lines
+
+Display entire lines of virtual text:
+
+<ParamField path="virt_lines" type="array">
+  Array of lines, where each line is an array of `[text, highlight]` tuples
+</ParamField>
+
+<ParamField path="virt_lines_above" type="boolean" default="false">
+  Place lines above the mark instead of below
+</ParamField>
+
+<ParamField path="virt_lines_leftcol" type="boolean" default="false">
+  Place in leftmost column, bypassing sign/number columns
+</ParamField>
+
+<ParamField path="virt_lines_overflow" type="string" default="trunc">
+  Handle wide lines:
+  - `"trunc"`: Truncate at window edge
+  - `"scroll"`: Allow horizontal scrolling with `'nowrap'`
+</ParamField>
+
+```lua
+-- Code context above function
+vim.api.nvim_buf_set_extmark(buf, ns, 50, 0, {
+  virt_lines = {
+    {{'// Called from:', 'Comment'}},
+    {{'//   - init.lua:42', 'Comment'}},
+    {{'//   - config.lua:108', 'Comment'}}
+  },
+  virt_lines_above = true
+})
+```
+
+### Signs
+
+<ParamField path="sign_text" type="string">
+  1-2 character sign text
+</ParamField>
+
+<ParamField path="sign_hl_group" type="string|integer">
+  Sign column text highlight
+</ParamField>
+
+<ParamField path="number_hl_group" type="string|integer">
+  Number column highlight
+</ParamField>
+
+<ParamField path="line_hl_group" type="string|integer">
+  Entire line highlight
+</ParamField>
+
+<ParamField path="cursorline_hl_group" type="string|integer">
+  Sign column highlight when cursor is on line with `'cursorline'` enabled
+</ParamField>
+
+```lua
+-- Error sign
+vim.api.nvim_buf_set_extmark(buf, ns, 100, 0, {
+  sign_text = '✗',
+  sign_hl_group = 'DiagnosticSignError',
+  line_hl_group = 'DiagnosticLineError',
+  number_hl_group = 'DiagnosticLineNrError'
+})
+```
+
+### Concealment
+
+<ParamField path="conceal" type="string">
+  Conceal text. Empty string conceals without replacement; single character replaces concealed text.
+</ParamField>
+
+<ParamField path="conceal_lines" type="string">
+  Must be empty string. Conceals entire lines in the range.
+</ParamField>
+
+<ParamField path="spell" type="boolean">
+  Enable/disable spell checking in the range
+</ParamField>
+
+```lua
+-- Hide implementation details
+vim.api.nvim_buf_set_extmark(buf, ns, 20, 5, {
+  end_row = 25,
+  end_col = 0,
+  conceal = '',
+  hl_group = 'Comment'
+})
+
+-- Replace Markdown URL with icon
+vim.api.nvim_buf_set_extmark(buf, ns, 10, 0, {
+  end_col = 30,
+  conceal = '🔗',
+  hl_group = 'Underlined'
+})
+```
+
+### Hyperlinks
+
+<ParamField path="url" type="string">
+  Associate URL with extmark. In TUI, generates clickable hyperlink via OSC 8.
+</ParamField>
+
+```lua
+vim.api.nvim_buf_set_extmark(buf, ns, 5, 10, {
+  end_col = 30,
+  hl_group = 'Underlined',
+  url = 'https://neovim.io'
+})
+```
+
+### Gravity and Behavior
+
+<ParamField path="right_gravity" type="boolean" default="true">
+  Shift mark right when inserting text at mark position (true) or left (false)
+</ParamField>
+
+<ParamField path="end_right_gravity" type="boolean" default="false">
+  Gravity for end position of range marks
+</ParamField>
+
+<ParamField path="undo_restore" type="boolean" default="true">
+  Restore exact position after undo
+</ParamField>
+
+<ParamField path="invalidate" type="boolean" default="false">
+  Hide mark if entire range is deleted. Hidden marks have `invalid=true` in details.
+</ParamField>
+
+<ParamField path="strict" type="boolean" default="true">
+  Raise error if position is past end of line/buffer
+</ParamField>
+
+<ParamField path="priority" type="integer" default="0">
+  Priority value. Higher priority drawn last (appears on top). Treesitter uses 100.
+</ParamField>
+
+### Special Options
+
+<ParamField path="id" type="integer">
+  Reuse specific ID to update existing mark
+</ParamField>
+
+<ParamField path="ephemeral" type="boolean" default="false">
+  Mark exists only for current redraw cycle. For use with decoration providers.
+</ParamField>
+
+<ParamField path="ui_watched" type="boolean" default="false">
+  Generate `win_extmark` UI events when mark position changes
+</ParamField>
+
+## Querying Extmarks
+
+### Get Extmark by ID
+
+```lua
+local pos = vim.api.nvim_buf_get_extmark_by_id(buffer, ns_id, id, opts)
+```
+
+**Returns:** `[row, col, details?]` or `[]` if not found
+
+```lua
+local pos = vim.api.nvim_buf_get_extmark_by_id(0, ns, mark_id, {details = true})
+if #pos > 0 then
+  print(string.format('Mark at %d:%d', pos[1], pos[2]))
+  if pos[3] then
+    print('  hl_group:', pos[3].hl_group)
+    print('  virt_text:', vim.inspect(pos[3].virt_text))
+  end
+end
+```
+
+<ParamField path="opts.details" type="boolean" default="false">
+  Include details dictionary
+</ParamField>
+
+<ParamField path="opts.hl_name" type="boolean" default="true">
+  Return highlight group names instead of IDs
+</ParamField>
+
+### Get Extmarks in Range
+
+```lua
+local marks = vim.api.nvim_buf_get_extmarks(buffer, ns_id, start, end, opts)
+```
+
+<ParamField path="start" type="integer|array" required>
+  Start position: `0` (start of buffer), `[row, col]` tuple, or mark ID
+</ParamField>
+
+<ParamField path="end" type="integer|array" required>
+  End position: `-1` (end of buffer), `[row, col]` tuple, or mark ID
+</ParamField>
+
+<ParamField path="opts.limit" type="integer">
+  Maximum marks to return
+</ParamField>
+
+<ParamField path="opts.details" type="boolean" default="false">
+  Include details dictionary
+</ParamField>
+
+<ParamField path="opts.overlap" type="boolean" default="false">
+  Include marks whose ranges overlap even if start position is outside range
+</ParamField>
+
+<ParamField path="opts.type" type="string">
+  Filter by decoration type: `"highlight"`, `"sign"`, `"virt_text"`, or `"virt_lines"`
+</ParamField>
+
+**Returns:** Array of `[id, row, col, details?]` tuples
+
+**Examples:**
+
+```lua
+-- All marks in namespace
+local all = vim.api.nvim_buf_get_extmarks(0, ns, 0, -1, {})
+
+-- Marks on lines 10-20
+local range = vim.api.nvim_buf_get_extmarks(0, ns, {10, 0}, {20, 0}, {})
+
+-- Only virtual text marks
+local virt = vim.api.nvim_buf_get_extmarks(0, ns, 0, -1, {type = 'virt_text'})
+
+-- Reverse order with limit
+local recent = vim.api.nvim_buf_get_extmarks(0, ns, {100, 0}, {0, 0}, {limit = 5})
+
+-- With full details
+for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(0, ns, 0, -1, {details = true})) do
+  local id, row, col, details = mark[1], mark[2], mark[3], mark[4]
+  print(string.format('Mark %d at %d:%d', id, row, col))
+  print('  Details:', vim.inspect(details))
+end
+```
+
+## Deleting Extmarks
+
+### Delete Single Mark
+
+```lua
+local deleted = vim.api.nvim_buf_del_extmark(buffer, ns_id, id)
+```
+
+**Returns:** `true` if mark existed, `false` otherwise
+
+```lua
+if vim.api.nvim_buf_del_extmark(0, ns, mark_id) then
+  print('Mark deleted')
+else
+  print('Mark not found')
+end
+```
+
+### Clear Range
+
+```lua
+vim.api.nvim_buf_clear_namespace(buffer, ns_id, line_start, line_end)
+```
+
+<ParamField path="ns_id" type="integer" required>
+  Namespace ID, or `-1` to clear all namespaces
+</ParamField>
+
+<ParamField path="line_start" type="integer" required>
+  Start line (0-indexed)
+</ParamField>
+
+<ParamField path="line_end" type="integer" required>
+  End line (0-indexed, exclusive), or `-1` for end of buffer
+</ParamField>
+
+```lua
+-- Clear entire buffer
+vim.api.nvim_buf_clear_namespace(0, ns, 0, -1)
+
+-- Clear lines 10-19
+vim.api.nvim_buf_clear_namespace(0, ns, 10, 20)
+
+-- Clear all namespaces
+vim.api.nvim_buf_clear_namespace(0, -1, 0, -1)
+```
+
+## Practical Examples
+
+### Inline Diagnostics
+
+```lua
+local ns = vim.api.nvim_create_namespace('diagnostics')
+
+local function show_diagnostic(bufnr, lnum, message, severity)
+  local hl_group = severity == vim.diagnostic.severity.ERROR 
+    and 'DiagnosticVirtualTextError'
+    or 'DiagnosticVirtualTextWarn'
+  
+  vim.api.nvim_buf_set_extmark(bufnr, ns, lnum, 0, {
+    virt_text = {{' ' .. message, hl_group}},
+    virt_text_pos = 'eol',
+    hl_mode = 'combine'
+  })
+end
+
+-- Usage
+show_diagnostic(0, 42, 'undefined variable', vim.diagnostic.severity.ERROR)
+```
+
+### Code Annotations
+
+```lua
+local function annotate_function(bufnr, lnum, arg_types, return_type)
+  local ns = vim.api.nvim_create_namespace('type-annotations')
+  
+  -- Argument type hints
+  vim.api.nvim_buf_set_extmark(bufnr, ns, lnum, -1, {
+    virt_text = {
+      {' (', 'Comment'},
+      {table.concat(arg_types, ', '), 'Type'},
+      {') -> ', 'Comment'},
+      {return_type, 'Type'}
+    },
+    virt_text_pos = 'eol'
+  })
+end
+
+annotate_function(0, 10, {'string', 'number'}, 'boolean')
+```
+
+### Tracking Changes
+
+```lua
+local ns = vim.api.nvim_create_namespace('change-tracker')
+local mark_id
+
+vim.api.nvim_buf_attach(0, false, {
+  on_lines = function(_, buf, _, first, last, new_last)
+    -- Delete old mark
+    if mark_id then
+      vim.api.nvim_buf_del_extmark(buf, ns, mark_id)
+    end
+    
+    -- Create mark at change location
+    mark_id = vim.api.nvim_buf_set_extmark(buf, ns, first, 0, {
+      end_row = new_last,
+      end_col = 0,
+      hl_group = 'DiffChange'
+    })
+  end
+})
+```
+
+## Performance Tips
+
+1. **Batch operations:** Set multiple extmarks in a loop rather than one at a time
+2. **Use appropriate priorities:** Higher priorities are drawn last (more expensive)
+3. **Clear unused marks:** Don't accumulate marks indefinitely
+4. **Use `strict = false`** for marks that may be outside buffer bounds
+5. **Prefer ranges over multiple marks:** One range mark is faster than many point marks
+
+```lua
+-- Good: Single range
+vim.api.nvim_buf_set_extmark(buf, ns, start_line, 0, {
+  end_row = end_line,
+  hl_group = 'Visual'
+})
+
+-- Bad: Multiple individual marks
+for line = start_line, end_line do
+  vim.api.nvim_buf_set_extmark(buf, ns, line, 0, {
+    end_col = -1,
+    hl_group = 'Visual'
+  })
+end
+```
+
+## See Also
+
+- [Decorations API](/rpc-api/decorations) - Virtual text and decoration providers
+- [UI Events](/rpc-api/ui-events) - Extmark position updates via `win_extmark` event
+- [Buffer Highlighting](/api/highlights) - Traditional buffer highlights

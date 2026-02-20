@@ -1,0 +1,387 @@
+---
+title: Code Folding
+description: Learn how to use Neovim's code folding features to hide and show sections of your code for better focus
+---
+
+Folding allows you to hide sections of text in your buffer, making it easier to navigate large files and focus on the code that matters.
+
+## Fold Methods
+
+Neovim supports six different folding methods, set via the `foldmethod` option:
+
+<Tabs>
+  <Tab title="Manual">
+    ```vim
+    :set foldmethod=manual
+    ```
+    Create and delete folds manually. Folds are lost when you close the file (use `:mkview` to save them).
+  </Tab>
+  
+  <Tab title="Indent">
+    ```vim
+    :set foldmethod=indent
+    ```
+    Automatically create folds based on indentation level. Lines with higher indent become nested folds.
+  </Tab>
+  
+  <Tab title="Syntax">
+    ```vim
+    :set foldmethod=syntax
+    ```
+    Folds defined by syntax highlighting rules. Works with languages that have fold support in their syntax files.
+  </Tab>
+  
+  <Tab title="Marker">
+    ```vim
+    :set foldmethod=marker
+    ```
+    Folds defined by markers in the text (default: `{{{` and `}}}`).
+  </Tab>
+  
+  <Tab title="Expression">
+    ```vim
+    :set foldmethod=expr
+    :set foldexpr=MyFoldFunction()
+    ```
+    Custom folding using a Vim expression to calculate fold levels.
+  </Tab>
+  
+  <Tab title="Diff">
+    ```vim
+    :set foldmethod=diff
+    ```
+    Automatically fold unchanged text when in diff mode.
+  </Tab>
+</Tabs>
+
+## Basic Fold Commands
+
+### Creating and Deleting Folds
+
+```vim
+zf{motion}  " Create fold (manual/marker mode only)
+zf5j        " Fold 5 lines
+zfa}        " Fold to closing brace
+zfap        " Fold a paragraph
+
+:5,10fold   " Fold lines 5-10
+
+zd          " Delete fold under cursor
+zD          " Delete folds recursively
+zE          " Eliminate all folds in window
+```
+
+<Note>
+Fold creation (`zf`) only works with `manual` or `marker` fold methods.
+</Note>
+
+### Opening and Closing Folds
+
+```vim
+zo          " Open fold under cursor
+zO          " Open folds recursively
+zc          " Close fold under cursor
+zC          " Close folds recursively
+za          " Toggle fold under cursor
+zA          " Toggle folds recursively
+```
+
+<Tabs>
+  <Tab title="Single Level">
+    ```vim
+    " Cursor on a closed fold
+    zo      " Open one level
+    zc      " Close one level
+    za      " Toggle one level
+    ```
+  </Tab>
+  
+  <Tab title="Recursive">
+    ```vim
+    " Cursor on a nested fold
+    zO      " Open all nested folds
+    zC      " Close all nested folds
+    zA      " Toggle all nested folds
+    ```
+  </Tab>
+</Tabs>
+
+### Global Fold Operations
+
+```vim
+zM          " Close all folds (set foldlevel=0)
+zR          " Open all folds
+zm          " Fold more (decrease foldlevel by 1)
+zr          " Reduce folding (increase foldlevel by 1)
+
+zv          " View cursor line (open just enough folds)
+zx          " Update folds and view cursor line
+zX          " Undo manually opened/closed folds
+
+zn          " Fold none (disable folding)
+zN          " Fold normal (enable folding)
+zi          " Toggle folding on/off
+```
+
+<Tip>
+Use `zR` to open all folds when you first open a file, then use `zm` to gradually increase folding.
+</Tip>
+
+## Navigating Folds
+
+```vim
+zj          " Move down to start of next fold
+zk          " Move up to end of previous fold
+[z          " Move to start of current open fold
+]z          " Move to end of current open fold
+```
+
+## Fold Methods in Detail
+
+### Manual Folding
+
+Create folds explicitly:
+
+```vim
+:set foldmethod=manual
+
+" Select text in visual mode, then:
+zf          " Create fold from selection
+
+" Or use motions:
+zf5j        " Fold next 5 lines
+zfap        " Fold a paragraph
+```
+
+<Note>
+Manual folds are lost when the buffer is unloaded. Save them with `:mkview` and restore with `:loadview`.
+</Note>
+
+### Indent Folding
+
+Automatically fold based on indentation:
+
+```vim
+:set foldmethod=indent
+:set shiftwidth=2       " Indentation width
+:set foldnestmax=5      " Maximum fold nesting
+```
+
+```python
+def function1():
+    if condition:
+        code_here()      # Fold level 2
+    more_code()          # Fold level 1
+
+def function2():         # Fold level 0
+    pass
+```
+
+### Marker Folding
+
+Use markers to define folds:
+
+```vim
+:set foldmethod=marker
+:set foldmarker={{{,}}}   " Default markers
+```
+
+<Tabs>
+  <Tab title="Simple Markers">
+    ```vim
+    " file.vim
+    " Functions {{{1
+    function! MyFunc1()
+      " code
+    endfunction
+    
+    function! MyFunc2()
+      " code
+    endfunction
+    " }}}
+    
+    " Variables {{{1
+    let g:my_var = 1
+    " }}}
+    ```
+  </Tab>
+  
+  <Tab title="Nested Markers">
+    ```c
+    /* Global Variables {{{1 */
+    int var1;
+    int var2;
+    
+    /* Functions {{{1 */
+    
+    /* Helper Functions {{{2 */
+    void helper() {
+      // code
+    }
+    /* }}}2 */
+    
+    /* Main Functions {{{2 */
+    void main() {
+      // code
+    }
+    /* }}}2 */
+    /* }}}1 */
+    ```
+  </Tab>
+</Tabs>
+
+<Note>
+The number after `{{{` indicates fold level. Without a number, folds nest naturally.
+</Note>
+
+### Expression Folding
+
+Define custom fold logic:
+
+```vim
+:set foldmethod=expr
+:set foldexpr=GetMyFoldLevel(v:lnum)
+
+function! GetMyFoldLevel(lnum)
+  let line = getline(a:lnum)
+  if line =~? '^\s*$'           " Empty line
+    return '-1'                 " Undefined level
+  elseif line =~ '^function'
+    return '>1'                 " Start level 1 fold
+  elseif line =~ '^endfunction'
+    return '<1'                 " End level 1 fold
+  else
+    return '='                  " Same as previous line
+  endif
+endfunction
+```
+
+Expression return values:
+
+| Value | Meaning |
+|-------|----------|
+| `0` | Line is not in a fold |
+| `1`, `2`, ... | Line has fold level 1, 2, ... |
+| `'-1'` | Undefined (use level from adjacent lines) |
+| `'='` | Same level as previous line |
+| `'a1'`, `'a2'` | Add 1, 2 to previous fold level |
+| `'s1'`, `'s2'` | Subtract 1, 2 from previous fold level |
+| `'>1'`, `'>2'` | Start fold with level 1, 2 |
+| `'<1'`, `'<2'` | End fold with level 1, 2 |
+
+## Fold Configuration
+
+### Fold Options
+
+```vim
+:set foldlevel=0        " Folds with level higher than this are closed
+:set foldlevelstart=99  " Start with all folds open
+:set foldminlines=1     " Minimum lines for a fold to be closed
+:set foldnestmax=3      " Maximum fold nesting for indent/syntax
+:set foldcolumn=4       " Show fold column on the left (0-9)
+```
+
+### Fold Text Customization
+
+Customize what's displayed for closed folds:
+
+```vim
+function! MyFoldText()
+  let line = getline(v:foldstart)
+  let linecount = v:foldend - v:foldstart + 1
+  return '⮞ ' . line . ' (' . linecount . ' lines)'
+endfunction
+
+set foldtext=MyFoldText()
+```
+
+<Tip>
+Use `v:foldstart`, `v:foldend`, `v:folddashes`, and `v:foldlevel` in your fold text function.
+</Tip>
+
+### Fold Colors
+
+```vim
+" Light background
+highlight Folded guibg=grey guifg=blue
+highlight FoldColumn guibg=darkgrey guifg=white
+
+" Dark background
+highlight Folded guibg=#1c1c1c guifg=#87afff
+highlight FoldColumn guibg=#3a3a3a guifg=#ffffff
+```
+
+## Practical Folding Workflow
+
+<Steps>
+  <Step title="Choose a fold method">
+    ```vim
+    :set foldmethod=indent    " For Python, YAML
+    :set foldmethod=syntax    " For C, JavaScript
+    :set foldmethod=marker    " For Vim scripts
+    ```
+  </Step>
+  
+  <Step title="Configure fold display">
+    ```vim
+    :set foldcolumn=2         " Show fold indicators
+    :set foldlevelstart=1     " Start with some folds closed
+    ```
+  </Step>
+  
+  <Step title="Navigate and edit">
+    ```vim
+    zM      " Close all folds
+    zr      " Open one level
+    zv      " View cursor line
+    zo      " Open fold under cursor
+    ```
+  </Step>
+  
+  <Step title="Save and restore">
+    ```vim
+    :mkview     " Save fold state
+    :loadview   " Restore fold state
+    ```
+  </Step>
+</Steps>
+
+## Advanced Techniques
+
+### Automatic View Saving
+
+```vim
+" Save and restore folds automatically
+augroup auto_view
+  autocmd!
+  autocmd BufWinLeave *.* mkview
+  autocmd BufWinEnter *.* silent! loadview
+augroup END
+```
+
+### Fold Commands in Range
+
+```vim
+:5,20fold       " Create fold from lines 5-20
+:10,30foldopen  " Open folds in range
+:10,30foldclose " Close folds in range
+```
+
+### Execute Commands on Folds
+
+```vim
+" Execute command on all open lines
+:folddoopen s/foo/bar/g
+
+" Execute command on all closed lines
+:folddoclosed echo "Closed fold"
+```
+
+<Note>
+Folding behavior can be configured per-filetype using autocmds:
+```vim
+autocmd FileType python setlocal foldmethod=indent
+autocmd FileType vim setlocal foldmethod=marker
+autocmd FileType javascript setlocal foldmethod=syntax
+```
+</Note>

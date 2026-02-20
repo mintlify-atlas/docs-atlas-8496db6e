@@ -1,0 +1,617 @@
+---
+title: Search and Replace
+description: Master searching and text replacement in Neovim
+---
+
+## Introduction
+
+Neovim provides powerful search and replace capabilities with pattern matching, regular expressions, and various search options.
+
+## Basic Search
+
+### Forward and Backward Search
+
+<Tabs>
+  <Tab title="Forward">
+    ```vim
+    /pattern<CR>        " Search forward
+    n                   " Next occurrence
+    N                   " Previous occurrence
+    ```
+    
+    Example:
+    ```vim
+    /function<CR>       " Find next "function"
+    n                   " Go to next match
+    ```
+  </Tab>
+  
+  <Tab title="Backward">
+    ```vim
+    ?pattern<CR>        " Search backward
+    n                   " Next occurrence (backward)
+    N                   " Previous occurrence (forward)
+    ```
+    
+    Example:
+    ```vim
+    ?import<CR>         " Find previous "import"
+    n                   " Go to previous match
+    ```
+  </Tab>
+  
+  <Tab title="Repeat">
+    ```vim
+    /<CR>               " Repeat last search forward
+    ?<CR>               " Repeat last search backward
+    //                  " Repeat with new offset
+    ```
+  </Tab>
+</Tabs>
+
+<Tip>
+Press `*` to search forward for the word under cursor, or `#` to search backward!
+</Tip>
+
+### Word Searches
+
+<Steps>
+  <Step title="Exact Word">
+    ```vim
+    *                   " Search forward for word under cursor
+    #                   " Search backward for word under cursor
+    ```
+    
+    These automatically add word boundaries (`\<` and `\>`).
+  </Step>
+  
+  <Step title="Partial Match">
+    ```vim
+    g*                  " Search forward (without word boundaries)
+    g#                  " Search backward (without word boundaries)
+    ```
+    
+    Finds the pattern anywhere, even as part of another word.
+  </Step>
+</Steps>
+
+<Accordion title="Visual Selection Search">
+  In Visual mode:
+  ```vim
+  *                   " Search forward for selection
+  #                   " Search backward for selection
+  ```
+  
+  This searches for exactly what you selected.
+</Accordion>
+
+## Search Options
+
+### Case Sensitivity
+
+<Tabs>
+  <Tab title="Global Settings">
+    ```vim
+    :set ignorecase     " Ignore case in searches
+    :set ic             " Short form
+    
+    :set noignorecase   " Case sensitive
+    :set noic           " Short form
+    
+    :set smartcase      " Case sensitive if uppercase in pattern
+    :set scs            " Short form
+    ```
+  </Tab>
+  
+  <Tab title="Per-Search Override">
+    ```vim
+    /pattern\c          " Force case insensitive
+    /pattern\C          " Force case sensitive
+    
+    /hello\c            " Matches: hello, Hello, HELLO
+    /Hello\C            " Matches: Hello only
+    ```
+  </Tab>
+</Tabs>
+
+<Note>
+`smartcase` only works when `ignorecase` is on. It makes searches case-sensitive when you use uppercase letters.
+</Note>
+
+### Wrapscan
+
+```vim
+:set wrapscan           " Wrap to beginning/end (default)
+:set nowrapscan         " Stop at beginning/end
+```
+
+With `wrapscan` off:
+- Forward search stops at end of file
+- Backward search stops at beginning of file
+
+### Highlight Matches
+
+```vim
+:set hlsearch           " Highlight all matches
+:set hls                " Short form
+:nohlsearch             " Temporarily clear highlight
+:noh                    " Short form
+```
+
+<Tip>
+Map a key to clear highlight:
+```vim
+nnoremap <Esc><Esc> :nohlsearch<CR>
+```
+</Tip>
+
+### Incremental Search
+
+```vim
+:set incsearch          " Show matches as you type
+:set is                 " Short form
+```
+
+With `incsearch`:
+- Vim jumps to first match as you type
+- Press `<CR>` to go to that match
+- Press `<Esc>` to cancel and return
+
+## Search Offsets
+
+Search offsets modify where the cursor lands after a search:
+
+<Tabs>
+  <Tab title="Line Offsets">
+    ```vim
+    /pattern/+3         " 3 lines below match
+    /pattern/-2         " 2 lines above match
+    /pattern/           " Same line as match (default)
+    ```
+  </Tab>
+  
+  <Tab title="Character Offsets">
+    ```vim
+    /pattern/e          " End of match
+    /pattern/e+2        " 2 chars after end
+    /pattern/e-1        " 1 char before end
+    /pattern/s          " Start of match (default)
+    /pattern/s+3        " 3 chars after start
+    /pattern/b          " Same as /s (begin)
+    ```
+  </Tab>
+  
+  <Tab title="Chained Search">
+    ```vim
+    /pattern1/;/pattern2/   " Find pattern1, then pattern2 after it
+    /test 1/;/test          " Find "test 1", then next "test"
+    ```
+  </Tab>
+</Tabs>
+
+## Regular Expressions
+
+### Basic Patterns
+
+<Accordion title="Special Characters">
+  | Pattern | Meaning |
+  |---------|----------|
+  | `.` | Any character except newline |
+  | `*` | 0 or more of previous |
+  | `^` | Start of line |
+  | `$` | End of line |
+  | `\<` | Start of word |
+  | `\>` | End of word |
+  | `[]` | Character class |
+  | `\|` | Alternation (or) |
+  
+  Examples:
+  ```vim
+  /^hello             " "hello" at start of line
+  /world$             " "world" at end of line
+  /\<int\>            " Exact word "int"
+  /hel*o              " "heo", "helo", "hello", "helllo"
+  /test\|demo         " "test" or "demo"
+  ```
+</Accordion>
+
+<Accordion title="Character Classes">
+  | Class | Meaning |
+  |-------|----------|
+  | `\d` | Digit [0-9] |
+  | `\D` | Non-digit |
+  | `\w` | Word character [0-9A-Za-z_] |
+  | `\W` | Non-word character |
+  | `\s` | Whitespace |
+  | `\S` | Non-whitespace |
+  | `\a` | Alphabetic |
+  | `\l` | Lowercase |
+  | `\u` | Uppercase |
+  
+  Examples:
+  ```vim
+  /\d\+               " One or more digits
+  /\w\+               " One or more word characters
+  /\s\+               " One or more whitespace
+  ```
+</Accordion>
+
+<Accordion title="Quantifiers">
+  | Pattern | Meaning |
+  |---------|----------|
+  | `*` | 0 or more (greedy) |
+  | `\+` | 1 or more (greedy) |
+  | `\?` or `\=` | 0 or 1 |
+  | `\{n}` | Exactly n |
+  | `\{n,}` | At least n |
+  | `\{n,m}` | Between n and m |
+  | `\{-}` | 0 or more (non-greedy) |
+  | `\{-n,m}` | Between n and m (non-greedy) |
+  
+  Examples:
+  ```vim
+  /a\{3}              " Exactly 3 'a's: "aaa"
+  /a\{2,4}            " 2 to 4 'a's: "aa", "aaa", "aaaa"
+  /a\{2,}             " 2 or more 'a's
+  /.*                 " Any characters (greedy)
+  /.\{-}              " Any characters (non-greedy)
+  ```
+</Accordion>
+
+### Magic Mode
+
+Vim has different pattern interpretation modes:
+
+<Tabs>
+  <Tab title="Magic (default)">
+    ```vim
+    /\m                 " Enable magic (default)
+    ```
+    
+    Special chars: `. * ^ $ [ ] ~`
+    
+    Need backslash: `+ ? | { } ( )`
+  </Tab>
+  
+  <Tab title="No Magic">
+    ```vim
+    /\M                 " Disable magic
+    ```
+    
+    Special chars: `^ $`
+    
+    Need backslash for others: `. * [ ]`
+  </Tab>
+  
+  <Tab title="Very Magic">
+    ```vim
+    /\v                 " Very magic mode
+    ```
+    
+    Most characters are special (like Perl regex)
+    ```vim
+    /\vword|other       " Alternation without escaping
+    /\v(\d{3})-\d{4}    " Phone number pattern
+    ```
+  </Tab>
+  
+  <Tab title="Very No Magic">
+    ```vim
+    /\V                 " Very no magic
+    ```
+    
+    Only `\` and search terminator are special
+    
+    Useful for literal searches:
+    ```vim
+    /\V$price           " Find literal "$price"
+    ```
+  </Tab>
+</Tabs>
+
+<Tip>
+Use `\v` for more readable regex patterns!
+```vim
+" Magic mode:
+/\(\d\{3\}\)-\d\{4\}
+
+" Very magic mode:
+/\v(\d{3})-\d{4}
+```
+</Tip>
+
+## Substitution
+
+### Basic Substitution
+
+<Steps>
+  <Step title="Current Line">
+    ```vim
+    :s/old/new/         " Replace first occurrence
+    :s/old/new/g        " Replace all in line
+    ```
+  </Step>
+  
+  <Step title="Specific Range">
+    ```vim
+    :10,20s/old/new/g   " Lines 10-20
+    :.,$s/old/new/g     " Current to end
+    :1,.s/old/new/g     " Start to current
+    ```
+  </Step>
+  
+  <Step title="Whole File">
+    ```vim
+    :%s/old/new/g       " All lines
+    :%s/old/new/gc      " All lines with confirmation
+    ```
+  </Step>
+</Steps>
+
+### Substitution Flags
+
+<Tabs>
+  <Tab title="Common Flags">
+    | Flag | Meaning |
+    |------|----------|
+    | `g` | Replace all occurrences in line (global) |
+    | `c` | Confirm each substitution |
+    | `i` | Case insensitive |
+    | `I` | Case sensitive |
+    | `n` | Report matches without replacing |
+    | `e` | No error if pattern not found |
+    
+    Examples:
+    ```vim
+    :%s/foo/bar/gi      " Replace all, ignore case
+    :%s/foo/bar/gn      " Count matches
+    :%s/foo/bar/ge      " Ignore errors
+    ```
+  </Tab>
+  
+  <Tab title="Confirmation Keys">
+    When using `c` flag:
+    
+    | Key | Action |
+    |-----|--------|
+    | `y` | Yes, replace this match |
+    | `n` | No, skip this match |
+    | `a` | Replace all remaining |
+    | `q` | Quit substitution |
+    | `l` | Replace and quit |
+    | `CTRL-E` | Scroll up |
+    | `CTRL-Y` | Scroll down |
+  </Tab>
+</Tabs>
+
+### Special Replacements
+
+<Accordion title="Replacement Patterns">
+  | Pattern | Meaning |
+  |---------|----------|
+  | `&` or `\0` | Entire match |
+  | `\1` to `\9` | Captured groups |
+  | `\u` | Uppercase next char |
+  | `\U` | Uppercase until `\e` or `\E` |
+  | `\l` | Lowercase next char |
+  | `\L` | Lowercase until `\e` or `\E` |
+  | `\e` or `\E` | End case conversion |
+  | `~` | Previous replacement string |
+  | `\r` | Newline |
+  | `\t` | Tab |
+  | `\\` | Literal backslash |
+  
+  Examples:
+  ```vim
+  :%s/\(\w\+\)/[\1]/g          " Wrap words in brackets
+  :%s/\w\+/\u&/g                " Capitalize first letter
+  :%s/\w\+/\U&/g                " Uppercase entire word
+  :%s/foo_\(\w\+\)/Foo\u\1/g   " foo_bar -> FooBar
+  :%s/$/;/                      " Add semicolon to end
+  :%s/^/    /                   " Indent with 4 spaces
+  ```
+</Accordion>
+
+<Accordion title="Advanced Replacements">
+  ```vim
+  " Swap two words
+  :%s/\(\w\+\) \(\w\+\)/\2 \1/g
+  
+  " Convert snake_case to camelCase
+  :%s/_\(\w\)/\u\1/g
+  
+  " Add line numbers
+  :%s/^/\=line('.') . '. '/
+  
+  " Remove trailing whitespace
+  :%s/\s\+$//e
+  
+  " Collapse multiple blank lines
+  :%s/\n\{3,}/\r\r/e
+  
+  " Convert tabs to spaces (4 spaces)
+  :%s/\t/    /g
+  ```
+</Accordion>
+
+### Expression Register
+
+Use `\=` in replacement to evaluate expressions:
+
+```vim
+" Increment numbers
+:%s/\d\+/\=submatch(0) + 1/g
+
+" Convert to hex
+:%s/\d\+/\=printf('0x%x', submatch(0))/g
+
+" Current line number
+:%s/^/\=line('.') . ': '/
+
+" Random number
+:%s/XXX/\=rand()/g
+```
+
+## Global Commands with Search
+
+### Delete Lines
+
+```vim
+:g/pattern/d            " Delete lines matching pattern
+:g!/pattern/d           " Delete lines NOT matching
+:v/pattern/d            " Same as :g!
+```
+
+Examples:
+```vim
+:g/^$/d                 " Delete empty lines
+:g/debug/d              " Delete lines with "debug"
+:g/^import/d            " Delete import statements
+:v/keep/d               " Delete lines without "keep"
+```
+
+### Move/Copy Lines
+
+```vim
+:g/pattern/m$           " Move matching lines to end
+:g/pattern/t$           " Copy matching lines to end
+:g/TODO/m0              " Move TODO lines to top
+```
+
+### Multiple Operations
+
+```vim
+:g/function/+1d         " Delete line after each "function"
+:g/^class/,/^}/s/old/new/g  " Replace in class definitions
+:g/pattern/normal @q    " Execute macro on matching lines
+```
+
+## Search in Multiple Files
+
+### Vimgrep
+
+```vim
+:vimgrep /pattern/ **/*.lua     " Search in all .lua files
+:vim /pattern/ %                " Search in current file
+:vim /pattern/ *.txt            " Search in .txt files
+```
+
+Navigate results:
+```vim
+:copen              " Open quickfix window
+:cnext              " Next match
+:cn                 " Short form
+:cprevious          " Previous match
+:cp                 " Short form
+:cfirst             " First match
+:clast              " Last match
+```
+
+### Grep
+
+```vim
+:grep pattern *.lua     " Use external grep
+:grep -r pattern .      " Recursive grep
+```
+
+<Tip>
+Set `grepprg` to use modern tools:
+```vim
+set grepprg=rg\ --vimgrep
+set grepformat=%f:%l:%c:%m
+```
+</Tip>
+
+## Practical Examples
+
+### Remove Trailing Whitespace
+
+```vim
+:%s/\s\+$//e
+```
+
+### Convert DOS to Unix Line Endings
+
+```vim
+:%s/\r$//e
+```
+
+### Add Semicolons to End of Lines
+
+```vim
+:%s/$/;/
+```
+
+### Comment Multiple Lines
+
+```vim
+:'<,'>s/^/\/\/ /       " Add // comment
+:'<,'>s/^/# /         " Add # comment
+```
+
+### Extract Email Addresses
+
+```vim
+:g!/\w\+@\w\+\.\w\+/d   " Delete non-email lines
+:%s/.*\(\w\+@\w\+\.\w\+\).*/\1/  " Extract email
+```
+
+### Reformat Function Calls
+
+```vim
+" Convert func(a,b,c) to func(a, b, c)
+:%s/(\zs\(\w\+\)\ze,/\1, /g
+```
+
+### Convert Markdown Links
+
+```vim
+" [text](url) to <a href="url">text</a>
+:%s/\[\(.*\)\](\(.*\))/<a href="\2">\1<\/a>/g
+```
+
+## Configuration
+
+<Tabs>
+  <Tab title="Vimscript">
+    ```vim
+    " Search settings
+    set ignorecase          " Ignore case
+    set smartcase           " Override ignorecase if uppercase
+    set hlsearch            " Highlight matches
+    set incsearch           " Incremental search
+    set wrapscan            " Wrap around file
+    
+    " Search display
+    set showmatch           " Show matching brackets
+    set matchtime=2         " Bracket match duration (tenths of second)
+    
+    " Clear highlight shortcut
+    nnoremap <silent> <Esc><Esc> :nohlsearch<CR>
+    
+    " Search for visual selection
+    vnoremap // y/\V<C-R>=escape(@",'/\\')<CR><CR>
+    ```
+  </Tab>
+  
+  <Tab title="Lua">
+    ```lua
+    -- Search settings
+    vim.opt.ignorecase = true
+    vim.opt.smartcase = true
+    vim.opt.hlsearch = true
+    vim.opt.incsearch = true
+    vim.opt.wrapscan = true
+    
+    -- Search display
+    vim.opt.showmatch = true
+    vim.opt.matchtime = 2
+    
+    -- Clear highlight shortcut
+    vim.keymap.set('n', '<Esc><Esc>', ':nohlsearch<CR>', { silent = true })
+    
+    -- Search for visual selection
+    vim.keymap.set('v', '//', 'y/\\V<C-R>=escape(@",\'/\\\\\')\<CR>\<CR>')
+    ```
+  </Tab>
+</Tabs>

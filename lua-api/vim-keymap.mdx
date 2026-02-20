@@ -1,0 +1,198 @@
+---
+title: vim.keymap
+description: Lua API for creating and managing Neovim keymaps
+---
+
+The `vim.keymap` module provides a convenient Lua interface for defining and deleting keymaps in Neovim. It offers a more ergonomic alternative to the `nvim_set_keymap()` and `nvim_buf_set_keymap()` API functions.
+
+## Functions
+
+### vim.keymap.set()
+
+Defines a mapping of keycodes to a function or keycodes.
+
+<ParamField path="modes" type="string|string[]" required>
+  Mode short-name (e.g., `'n'`, `'v'`, `'i'`), or a list of modes. See `:help nvim_set_keymap()` for available modes
+</ParamField>
+
+<ParamField path="lhs" type="string" required>
+  Left-hand side of the mapping (the key sequence to trigger)
+</ParamField>
+
+<ParamField path="rhs" type="string|function" required>
+  Right-hand side of the mapping. Can be a string of keys or a Lua function
+</ParamField>
+
+<ParamField path="opts" type="table">
+  Configuration options (same as `nvim_set_keymap()` except as noted)
+  
+  <ParamField path="buffer" type="integer|boolean">
+    Creates buffer-local mapping. Use `0` or `true` for current buffer
+  </ParamField>
+  
+  <ParamField path="remap" type="boolean" default="false">
+    Make the mapping recursive. Inverse of `noremap`
+  </ParamField>
+  
+  <ParamField path="expr" type="boolean">
+    If true, the mapping is an expression mapping
+  </ParamField>
+  
+  <ParamField path="replace_keycodes" type="boolean">
+    Defaults to `true` if `expr` is `true`
+  </ParamField>
+  
+  <ParamField path="desc" type="string">
+    Description of the keymap (useful for documentation)
+  </ParamField>
+  
+  <ParamField path="silent" type="boolean">
+    If true, suppress output messages
+  </ParamField>
+  
+  <ParamField path="nowait" type="boolean">
+    If true, don't wait for more characters
+  </ParamField>
+</ParamField>
+
+<CodeGroup>
+```lua Example: Map to Lua Function
+-- Map "x" to a Lua function in normal mode
+vim.keymap.set('n', 'x', function() 
+    print('real lua function') 
+end)
+```
+
+```lua Example: Multiple Modes
+-- Map <leader>x to LSP references in normal and visual mode for current buffer
+vim.keymap.set({'n', 'v'}, '<leader>x', vim.lsp.buf.references, { 
+    buffer = true,
+    desc = 'LSP: Find references'
+})
+```
+
+```lua Example: Expression Mapping
+-- Map <Tab> to an expression mapping in insert mode
+vim.keymap.set('i', '<Tab>', function()
+    return vim.fn.pumvisible() == 1 and '<C-n>' or '<Tab>'
+end, { expr = true })
+```
+
+```lua Example: Plugin Mapping
+-- Map to a <Plug> mapping
+vim.keymap.set('n', '[%%', '<Plug>(MatchitNormalMultiBackward)')
+```
+
+```lua Example: Visual Selection
+-- Use `getregionpos(getpos('v'))` to get the current visual selection
+vim.keymap.set('x', 'M', function()
+    local region = vim.fn.getregionpos(vim.fn.getpos('v'), vim.fn.getpos('.'), {
+        type = 'v',
+        exclusive = false,
+        eol = false,
+    })
+    local line1 = region[1][1][2]
+    local line2 = region[#region][1][2]
+    vim.print({ line1, line2 })
+end)
+```
+</CodeGroup>
+
+---
+
+### vim.keymap.del()
+
+Remove an existing mapping.
+
+<ParamField path="modes" type="string|string[]" required>
+  Mode short-name or list of modes
+</ParamField>
+
+<ParamField path="lhs" type="string" required>
+  Left-hand side of the mapping to remove
+</ParamField>
+
+<ParamField path="opts" type="table">
+  Options
+  
+  <ParamField path="buffer" type="integer|boolean">
+    Remove a mapping from the given buffer. When `0` or `true`, use the current buffer
+  </ParamField>
+</ParamField>
+
+<CodeGroup>
+```lua Example: Delete Global Mapping
+vim.keymap.del('n', 'lhs')
+```
+
+```lua Example: Delete Buffer-Local Mapping
+vim.keymap.del({'n', 'i', 'v'}, '<leader>w', { buffer = 5 })
+```
+
+```lua Example: Delete Current Buffer Mapping
+vim.keymap.del('n', '<leader>x', { buffer = true })
+```
+</CodeGroup>
+
+## Common Patterns
+
+### Leader Key Mappings
+
+```lua
+-- Set leader key first
+vim.g.mapleader = ' '
+
+-- Then create leader mappings
+vim.keymap.set('n', '<leader>ff', require('telescope.builtin').find_files, {
+    desc = 'Find files'
+})
+
+vim.keymap.set('n', '<leader>fg', require('telescope.builtin').live_grep, {
+    desc = 'Live grep'
+})
+```
+
+### Buffer-Local LSP Mappings
+
+Create buffer-local keymaps when an LSP attaches:
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+    callback = function(args)
+        local opts = { buffer = args.buf }
+        
+        vim.keymap.set('n', 'gd', vim.lsp.buf.definition, 
+            vim.tbl_extend('force', opts, { desc = 'Go to definition' }))
+        
+        vim.keymap.set('n', 'K', vim.lsp.buf.hover,
+            vim.tbl_extend('force', opts, { desc = 'Hover documentation' }))
+        
+        vim.keymap.set('n', '<leader>rn', vim.lsp.buf.rename,
+            vim.tbl_extend('force', opts, { desc = 'Rename symbol' }))
+    end,
+})
+```
+
+### Conditional Mappings
+
+```lua
+vim.keymap.set('n', '<leader>t', function()
+    if vim.bo.filetype == 'python' then
+        vim.cmd('!pytest %')
+    elseif vim.bo.filetype == 'javascript' then
+        vim.cmd('!npm test')
+    end
+end, { desc = 'Run tests for current file' })
+```
+
+## Migration from vim.api
+
+`vim.keymap.set()` provides several improvements over `vim.api.nvim_set_keymap()`:
+
+| Feature | vim.api.nvim_set_keymap | vim.keymap.set |
+|---------|-------------------------|----------------|
+| Lua functions | Not supported | Supported |
+| Multiple modes | Manual loop | Single call |
+| Buffer-local | Separate API | `buffer` option |
+| Remap logic | `noremap = false` | `remap = true` |
+| Description | Not built-in | `desc` option |

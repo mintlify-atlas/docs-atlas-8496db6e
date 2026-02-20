@@ -1,0 +1,257 @@
+---
+title: Basic Editing Operations
+description: Learn the fundamental editing operations in Neovim
+---
+
+## Introduction
+
+Editing a file with Neovim follows a simple workflow:
+1. Reading the file into a buffer
+2. Changing the buffer with editor commands
+3. Writing the buffer back to a file
+
+As long as you don't write the buffer, the original file remains unchanged.
+
+## File Information
+
+### Viewing File Status
+
+<Tabs>
+  <Tab title="CTRL-G">
+    Press `CTRL-G` to display:
+    - Current file name
+    - Cursor position (line and column)
+    - File status (readonly, modified, new file)
+    
+    ```vim
+    "myfile.txt" line 42 of 100 --42%-- col 15
+    ```
+  </Tab>
+  
+  <Tab title="g CTRL-G">
+    Press `g CTRL-G` for detailed position information:
+    - Column number
+    - Line number
+    - Word count
+    - Character count
+    - Byte count
+    
+    ```vim
+    Col 15 of 80; Line 42 of 100; Word 234 of 567; Char 1234 of 2890; Byte 1234 of 2890
+    ```
+  </Tab>
+</Tabs>
+
+<Note>
+The `'ruler'` option continuously shows cursor position in the status line, though this may slow down Vim slightly.
+</Note>
+
+## Opening Files
+
+### Basic Commands
+
+<Steps>
+  <Step title="Edit current file">
+    Reload the current file (useful after external changes):
+    ```vim
+    :e
+    :edit
+    ```
+    
+    Add `!` to discard unsaved changes:
+    ```vim
+    :e!
+    ```
+  </Step>
+  
+  <Step title="Edit a different file">
+    ```vim
+    :e filename
+    :edit filename
+    ```
+  </Step>
+  
+  <Step title="Edit alternate file">
+    Switch between current and alternate file:
+    ```vim
+    CTRL-^
+    :e #
+    ```
+  </Step>
+</Steps>
+
+### Special File Operations
+
+| Command | Description |
+|---------|-------------|
+| `:enew` | Edit a new, unnamed buffer |
+| `:find {file}` | Find and edit file in `'path'` |
+| `:view {file}` | Edit file in read-only mode |
+
+<Tip>
+The `gf` command edits the file whose name is under the cursor. Great for jumping to included files!
+</Tip>
+
+## Saving Files
+
+### Write Commands
+
+```vim
+:w                  " Write current file
+:w filename         " Write to a different file
+:w!                 " Force write (override readonly)
+:w >> filename      " Append to file
+```
+
+<Accordion title="Advanced Write Options">
+  Use `++opt` for special file handling:
+  
+  ```vim
+  :w ++enc=utf-8 file.txt        " Write with specific encoding
+  :w ++ff=unix file.txt          " Write with Unix line endings
+  :w ++p file.txt                " Create parent directories
+  ```
+  
+  The `++p` flag automatically creates missing parent directories.
+</Accordion>
+
+### Update Command
+
+```vim
+:update
+:up
+```
+
+Like `:write`, but only saves if the buffer has been modified. More efficient for scripts and automation.
+
+## File Formats
+
+Neovim handles different line-ending conventions:
+
+| Format | Line Ending | Used By |
+|--------|-------------|----------|
+| `unix` | `<NL>` | Unix, Linux, macOS |
+| `dos` | `<CR><NL>` | Windows |
+| `mac` | `<CR>` | Classic Mac OS |
+
+### Converting File Formats
+
+```vim
+" Convert DOS to Unix
+:e file.txt
+:set fileformat=unix
+:w
+
+" Convert Unix to DOS
+:e file.txt
+:set fileformat=dos
+:w
+```
+
+<Note>
+The `'fileformats'` option determines which formats Vim tries when reading a file. Default is `"unix,dos"`, which auto-detects the format.
+</Note>
+
+## Quitting Vim
+
+### Basic Quit Commands
+
+<Steps>
+  <Step title="Quit current window">
+    ```vim
+    :q          " Fails if unsaved changes
+    :q!         " Quit without saving
+    ```
+  </Step>
+  
+  <Step title="Save and quit">
+    ```vim
+    :wq         " Write and quit
+    :x          " Write (if modified) and quit
+    ZZ          " Same as :x
+    ```
+  </Step>
+  
+  <Step title="Quit without saving">
+    ```vim
+    ZQ          " Quit without checking for changes
+    ```
+  </Step>
+</Steps>
+
+### Quit All Windows
+
+```vim
+:qa         " Quit all (fails if any unsaved changes)
+:qa!        " Quit all, discard all changes
+:wqa        " Write all changed buffers and quit
+:xa         " Same as :wqa
+```
+
+## Backup Files
+
+Vim can create backup files before overwriting:
+
+| Option | Behavior |
+|--------|----------|
+| `'backup'` off, `'writebackup'` off | No backup |
+| `'backup'` off, `'writebackup'` on | Temporary backup (default) |
+| `'backup'` on, `'writebackup'` off | Keep old backup |
+| `'backup'` on, `'writebackup'` on | Keep old backup |
+
+```vim
+" Configure backup behavior
+:set backup                  " Keep backup files
+:set backupext=.bak         " Backup extension
+:set backupdir=~/.vim/backup " Backup directory
+```
+
+<Tip>
+If you have issues with file watchers (like `inotify`), set `backupcopy=yes` to ensure Vim writes to the same file instead of creating a new one.
+</Tip>
+
+## File Recovery
+
+If Vim crashes, you can recover your work:
+
+```vim
+:recover filename
+:rec filename
+```
+
+Vim creates swap files (`.swp`) to enable recovery. You'll be prompted about swap files when opening a file that has one.
+
+## Practical Examples
+
+### Save File with Parent Directories
+
+```vim
+:edit foo/bar/file.txt
+:write ++p
+```
+
+This creates `foo/bar/` if it doesn't exist.
+
+### Auto-create Parent Directories
+
+Add to your config:
+
+```lua
+vim.api.nvim_create_autocmd({ "BufWritePre", "FileWritePre" }, {
+  pattern = "*",
+  callback = function()
+    local dir = vim.fn.expand("<afile>:p:h")
+    if vim.fn.isdirectory(dir) == 0 then
+      vim.fn.mkdir(dir, "p")
+    end
+  end,
+})
+```
+
+### Open File at Specific Line
+
+```vim
+:e +42 file.txt           " Open at line 42
+:e +/pattern file.txt     " Open at first match
+:e "+set nu" file.txt    " Open and run command
+```

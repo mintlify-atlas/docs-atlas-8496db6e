@@ -1,0 +1,368 @@
+---
+title: Contributing to Neovim
+description: Learn how to contribute to the Neovim project, from reporting issues to submitting pull requests
+---
+
+# Contributing to Neovim
+
+Neovim is free and open source. Everybody is encouraged to contribute to the project. This guide will help you get started with contributing to Neovim.
+
+## Getting Started
+
+If you are new to the codebase, read [`:help dev-quickstart`](https://neovim.io/doc/user/dev_tools.html#dev-quickstart) to see how to run tests and start hacking on the codebase.
+
+### Low-Risk Tasks for New Contributors
+
+If you want to help but don't know where to start, here are some low-risk/isolated tasks:
+
+- Try a [complexity:low](https://github.com/neovim/neovim/issues?q=is%3Aopen+is%3Aissue+label%3Acomplexity%3Alow) issue
+- Fix bugs found by Coverity
+- Merge a Vim patch (requires strong familiarity with Vim)
+  - Note: Read the guidelines before sending improvements to "runtime files" (anything in `runtime/`)
+  - **Vimscript** files are (mostly) maintained by Vim, not Nvim
+  - **Lua** files are maintained by Nvim
+  - Nvim's filetype detection behavior matches Vim, so changes should be submitted to Vim first
+
+## Reporting Problems
+
+Before reporting an issue, please follow these steps:
+
+<Steps>
+
+### Check Existing Resources
+
+- Check the [FAQ](https://neovim.io/doc/user/faq.html)
+- Search [existing issues](https://github.com/neovim/neovim/issues) (including closed!)
+- Update Neovim to the latest version to see if your problem persists
+
+### Reproduce the Issue
+
+- Try to reproduce with `nvim --clean` ("factory defaults")
+- If a specific configuration or plugin is necessary, use the minimal template in `contrib/minimal.lua` with:
+  ```bash
+  nvim --clean -u contrib/minimal.lua
+  ```
+- Bisect your config: disable plugins incrementally to narrow down the cause
+- Bisect Neovim's source code to find the cause of a regression (extremely helpful!)
+
+### Gather Diagnostic Information
+
+- When reporting a crash, [include a stacktrace](https://neovim.io/doc/user/dev_tools.html#dev-tools-backtrace)
+- Use ASAN/UBSAN to get detailed errors for segfaults and undefined behavior
+- Check the logs: `:edit $NVIM_LOG_FILE`
+- Include `cmake --system-information` for build-related issues
+
+</Steps>
+
+## Developer Guidelines
+
+### Essential Reading
+
+- [`:help dev-quickstart`](https://neovim.io/doc/user/dev_tools.html#dev-quickstart) - How to run tests and start hacking
+- [`:help dev`](https://neovim.io/doc/user/dev.html#dev) and [`:help dev-doc`](https://neovim.io/doc/user/dev.html#dev-doc) - Core development guidelines
+- [`:help dev-ui`](https://neovim.io/doc/user/dev.html#dev-ui) - For UI development
+- [`:help dev-api-client`](https://neovim.io/doc/user/dev.html#dev-api-client) - For API client development
+
+### Build Tools
+
+Install these tools for faster builds:
+
+<CodeGroup>
+
+```bash Ubuntu/Debian
+sudo apt-get install ninja-build
+make distclean
+make  # Nvim build system uses ninja automatically
+```
+
+```bash Fedora/RHEL
+sudo dnf install ninja-build
+make distclean
+make
+```
+
+```bash macOS
+brew install ninja
+make distclean
+make
+```
+
+</CodeGroup>
+
+Install `ccache` or `sccache` for faster rebuilds:
+
+```bash
+# Nvim will use one of these automatically if found
+# To disable caching:
+cmake -B build -D CACHE_PRG=OFF
+```
+
+## Pull Requests (PRs)
+
+### Before Creating a PR
+
+<Steps>
+
+### Fork and Create a Branch
+
+- Fork the repository first
+- Use a feature branch instead of the master branch
+- Create a draft pull request to avoid duplicate work
+
+### Include Test Coverage
+
+Your PR must include test coverage. See the [Testing Guide](/development/testing) for details.
+
+### Follow Commit Guidelines
+
+Use the conventional commits format:
+
+```
+type(scope): subject
+
+Problem:
+...
+
+Solution:
+...
+```
+
+</Steps>
+
+### Commit Message Format
+
+Follow the [conventional commits guidelines](https://www.conventionalcommits.org) to make reviews easier:
+
+**Subject Line:**
+- Prefix with a type: `build`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `test`, `vim-patch`
+- Append an optional `(scope)` such as `(lsp)`, `(treesitter)`, `(float)`
+- Use the imperative voice: "Fix bug" rather than "Fixed bug" or "Fixes bug"
+- Keep it short (under 72 characters)
+
+**Body:**
+- Concisely describe the Problem/Solution in the commit body
+- Describing the problem independently of the solution often leads to better understanding
+
+**Example:**
+```
+fix(lsp): handle nil client in codelens
+
+Problem:
+Codelens crashes when client is nil after workspace reload.
+
+Solution:
+Add nil check before accessing client properties.
+```
+
+**Breaking Changes:**
+Indicate breaking API changes with "!" after the type, and a "BREAKING CHANGE" footer:
+
+```
+refactor(provider)!: drop support for Python 2
+
+BREAKING CHANGE: refactor to use Python 3 features since Python 2 is no longer supported.
+```
+
+### PR Stages
+
+Pull requests have two stages:
+
+1. **Draft** - While you are still working on the PR and not requesting feedback
+2. **Ready for review** - When the PR is ready for review
+
+<Note>
+Do **not** add labels like `[RFC]` or `[WIP]` in the title. Use GitHub's draft feature instead.
+</Note>
+
+### Merging to Master
+
+For maintainers: when a PR is ready to merge to master:
+
+- Prefer **Squash Merge** for "single-commit PRs" (when the PR has only one meaningful commit)
+- Prefer **Merge** for "multi-commit PRs" (when the PR has multiple meaningful commits)
+
+## Automated Builds (CI)
+
+Each pull request must pass the automated builds on [Cirrus CI](https://cirrus-ci.com/github/neovim/neovim) and [GitHub Actions](https://github.com/neovim/neovim/actions).
+
+### CI Considerations
+
+- CI builds are compiled with `-Werror`, so compiler warnings will fail the build
+- If any tests fail, the build will fail
+- CI runs ASan and other analyzers
+- The lint build checks that the code is formatted correctly
+
+### Running CI Tools Locally
+
+<CodeGroup>
+
+```bash Valgrind
+VALGRIND=1 make test
+```
+
+```bash ASan/UBSan
+CC=clang make CMAKE_FLAGS="-DENABLE_ASAN_UBSAN=ON"
+```
+
+```bash Linter
+make lint
+```
+
+```bash Formatter
+make format  # or formatc, formatlua
+```
+
+</CodeGroup>
+
+## Sanitizers (ASAN and UBSAN)
+
+ASAN/UBSAN can be used to detect memory errors and other common forms of undefined behavior at runtime in debug builds.
+
+<Steps>
+
+### Build with Sanitizers
+
+```bash
+rm -rf build && CMAKE_EXTRA_FLAGS="-DCMAKE_C_COMPILER=clang -DENABLE_ASAN_UBSAN=1" make
+```
+
+### Run with Sanitizers
+
+```bash
+ASAN_OPTIONS=log_path=/tmp/nvim_asan nvim args...
+```
+
+### Check for Errors
+
+If Neovim exits unexpectedly, check `/tmp/nvim_asan.{PID}` for log files with error messages.
+
+</Steps>
+
+## Code Quality
+
+### Linting
+
+You can run the linter locally:
+
+```bash
+make lint
+```
+
+### Code Style
+
+Format your code before submitting:
+
+```bash
+make format  # or formatc, formatlua
+```
+
+Style rules are defined by `src/uncrustify.cfg` which tries to match the [style-guide](https://neovim.io/doc/user/dev_style.html#dev-style).
+
+### Navigate the Codebase
+
+Recommendations for exploring the codebase:
+
+- Set `blame.ignoreRevsFile` to ignore noisy commits:
+  ```bash
+  git config blame.ignoreRevsFile .git-blame-ignore-revs
+  ```
+- Use [clangd](https://clangd.llvm.org) with the maintained config in [nvim-lspconfig/clangd](https://github.com/neovim/nvim-lspconfig/blob/master/doc/server_configurations.md#clangd)
+- Explore the source code [on the web](https://sourcegraph.com/github.com/neovim/neovim)
+
+### Managing C Includes
+
+For managing includes in C files, use [include-what-you-use](https://github.com/include-what-you-use/include-what-you-use):
+
+```bash
+# Install include-what-you-use first
+cmake --preset iwyu
+cmake --build build
+
+# Or automatically fix suggestions:
+make iwyu
+```
+
+## Documentation
+
+Read [`:help dev-doc`](https://neovim.io/doc/user/dev.html#dev-doc) to understand the expected documentation style and conventions.
+
+### Generating Help Documentation
+
+Many `:help` docs are autogenerated from (C or Lua) docstrings:
+
+```bash
+make doc
+```
+
+To validate the documentation files:
+
+```bash
+make lintdoc
+```
+
+### Lua Docstrings
+
+Use [LuaLS](https://luals.github.io/wiki/annotations/) annotations in Lua docstrings:
+
+```lua
+--- {Brief}
+---
+--- {Long explanation}
+---
+--- @param arg1 type {description}
+--- @param arg2 type {description}
+--- ...
+---
+--- @return type {description}
+```
+
+<Note>
+- Add type information when possible (`table`, `string`, `number`, etc.)
+- Multiple valid types are separated by a bar (`string|table`)
+- Optional parameters: `type|nil`
+- Use `@nodoc` to exclude functions from documentation
+- Use `@private` for internal or non-public functions
+- Mark deprecated functions with `@deprecated`
+</Note>
+
+## Reviewing Pull Requests
+
+Reviewing can be done on GitHub, but you may find it easier to do locally using [GitHub CLI](https://cli.github.com/):
+
+```bash
+# Check out a pull request (e.g., #1820)
+gh pr checkout https://github.com/neovim/neovim/pull/1820
+
+# View commits in the feature branch
+git log -p master..FETCH_HEAD
+
+# Show full function context for changes
+git log -p -W master..FETCH_HEAD
+```
+
+## Third-Party Dependencies
+
+To build Nvim using a different commit of a dependency, change the appropriate URL in `cmake.deps/deps.txt`:
+
+```bash
+# Example: Use a different version of luajit
+LUAJIT_URL https://github.com/LuaJIT/LuaJIT/archive/<sha>.tar.gz
+```
+
+Set `DEPS_IGNORE_SHA` to `TRUE` in `cmake.deps/CMakeLists.txt` to skip hash check from cmake.
+
+<Note>
+You may also point the URL to a local path for bisecting problems:
+```bash
+LUAJIT_URL /home/user/luajit
+```
+This may require running `make distclean` between each build.
+</Note>
+
+## Resources
+
+- [GitHub Repository](https://github.com/neovim/neovim)
+- [Contributing Guidelines](https://github.com/neovim/neovim/blob/master/CONTRIBUTING.md)
+- [Developer Documentation](https://neovim.io/doc/user/dev.html)
+- [Style Guide](https://neovim.io/doc/user/dev_style.html)
+- [Conventional Commits](https://www.conventionalcommits.org)

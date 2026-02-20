@@ -1,0 +1,427 @@
+---
+title: Code Actions
+description: Quick fixes, refactorings, and automated code transformations
+---
+
+Code actions provide automated solutions to problems in your code, from simple quick fixes to complex refactorings. They're triggered by the `textDocument/codeAction` LSP method.
+
+## Overview
+
+Code actions can:
+- Fix diagnostic errors and warnings
+- Refactor code (extract function, inline variable, etc.)
+- Add missing imports
+- Generate code (getters/setters, constructors, etc.)
+- Organize and sort imports
+- Apply source code transformations
+
+<Note>
+The `gra` keymap is set globally by default to trigger code actions. Works in both Normal and Visual mode.
+</Note>
+
+## Basic Usage
+
+<Steps>
+
+### Position cursor on code with available actions
+
+Move to a line with a diagnostic or code that can be refactored.
+
+### Trigger code action menu
+
+Press `gra` or use:
+
+```lua
+vim.lsp.buf.code_action()
+```
+
+### Select an action
+
+Choose from the menu using `j`/`k` and press `<CR>` to apply.
+
+</Steps>
+
+## Configuration
+
+### Custom Keymap
+
+```lua
+vim.keymap.set({'n', 'v'}, '<leader>ca', vim.lsp.buf.code_action, {
+  desc = 'Code action'
+})
+```
+
+### Auto-Apply Single Action
+
+If only one action is available, apply it immediately:
+
+```lua
+vim.lsp.buf.code_action({
+  apply = true,
+})
+```
+
+## Filtering Actions
+
+### By Kind
+
+Request only specific types of actions:
+
+<CodeGroup>
+
+```lua title="Quick fixes only"
+vim.lsp.buf.code_action({
+  context = {
+    only = { 'quickfix' }
+  }
+})
+```
+
+```lua title="Refactorings only"
+vim.lsp.buf.code_action({
+  context = {
+    only = { 'refactor' }
+  }
+})
+```
+
+```lua title="Source actions"
+vim.lsp.buf.code_action({
+  context = {
+    only = { 'source' }
+  }
+})
+```
+
+</CodeGroup>
+
+### Standard Code Action Kinds
+
+Common action kinds defined by LSP:
+
+```text
+quickfix               - Fix a specific problem
+refactor               - Restructure code
+refactor.extract       - Extract to function/variable
+refactor.inline        - Inline function/variable
+refactor.rewrite       - Rewrite code structure
+source                 - Whole-file operations
+source.organizeImports - Organize/sort imports
+source.fixAll          - Auto-fix all issues
+```
+
+### Custom Filter Function
+
+Filter actions with a predicate:
+
+```lua
+vim.lsp.buf.code_action({
+  filter = function(action, client_id)
+    -- Only show actions from specific server
+    local client = vim.lsp.get_client_by_id(client_id)
+    return client.name == 'rust_analyzer'
+  end
+})
+
+-- Filter by action title
+vim.lsp.buf.code_action({
+  filter = function(action)
+    return action.title:match('Import')
+  end
+})
+```
+
+## Range-Based Actions
+
+### Visual Selection
+
+In Visual mode, `gra` automatically uses the selected range:
+
+```lua
+-- Select code in Visual mode, then:
+vim.lsp.buf.code_action()
+```
+
+### Explicit Range
+
+Provide a specific range programmatically:
+
+```lua
+vim.lsp.buf.code_action({
+  range = {
+    start = { 10, 0 },  -- line 10, column 0
+    ['end'] = { 20, 0 } -- line 20, column 0
+  }
+})
+```
+
+## Diagnostic Context
+
+### Include Specific Diagnostics
+
+Pass diagnostics to focus actions on specific problems:
+
+```lua
+local diagnostics = vim.diagnostic.get(0, {
+  lnum = vim.api.nvim_win_get_cursor(0)[1] - 1
+})
+
+vim.lsp.buf.code_action({
+  context = {
+    diagnostics = diagnostics,
+    only = { 'quickfix' }
+  }
+})
+```
+
+### Trigger Kind
+
+Indicate why the action was requested:
+
+```lua
+vim.lsp.buf.code_action({
+  context = {
+    triggerKind = vim.lsp.protocol.CodeActionTriggerKind.Invoked, -- or .Automatic
+  }
+})
+```
+
+## Common Workflows
+
+### Fix All on Save
+
+Automatically fix all issues when saving:
+
+```lua
+vim.api.nvim_create_autocmd('BufWritePre', {
+  pattern = '*.ts,*.tsx,*.js,*.jsx',
+  callback = function()
+    vim.lsp.buf.code_action({
+      context = {
+        only = { 'source.fixAll' },
+      },
+      apply = true,
+    })
+  end
+})
+```
+
+### Organize Imports on Save
+
+```lua
+vim.api.nvim_create_autocmd('BufWritePre', {
+  callback = function()
+    vim.lsp.buf.code_action({
+      context = {
+        only = { 'source.organizeImports' },
+      },
+      apply = true,
+    })
+  end
+})
+```
+
+### Quick Fix Current Line
+
+Create a keymap to quickly fix diagnostics on the current line:
+
+```lua
+vim.keymap.set('n', '<leader>qf', function()
+  vim.lsp.buf.code_action({
+    context = {
+      only = { 'quickfix' },
+    },
+    apply = true,
+  })
+end, { desc = 'Quick fix' })
+```
+
+## Advanced Examples
+
+### Refactoring Menu
+
+Create a specialized refactoring menu:
+
+```lua
+vim.keymap.set({'n', 'v'}, '<leader>r', function()
+  vim.lsp.buf.code_action({
+    context = {
+      only = {
+        'refactor',
+        'refactor.extract',
+        'refactor.inline',
+        'refactor.rewrite',
+      }
+    },
+  })
+end, { desc = 'Refactor' })
+```
+
+### Preferred Action
+
+Some servers support "preferred" actions:
+
+```lua
+vim.lsp.buf.code_action({
+  context = {
+    only = { 'quickfix' },
+  },
+  filter = function(action)
+    return action.isPreferred
+  end,
+  apply = true,
+})
+```
+
+### Multi-Server Actions
+
+Combine actions from multiple servers:
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    vim.keymap.set('n', '<leader>ca', function()
+      -- Get actions from all attached servers
+      vim.lsp.buf.code_action()
+    end, { buffer = args.buf })
+  end
+})
+```
+
+## Handling Action Responses
+
+### Workspace Edits
+
+Actions may return workspace edits (changes to multiple files):
+
+```lua
+-- These are applied automatically when you accept an action
+-- But you can also apply them manually:
+
+local action = { -- obtained from code action response
+  edit = {
+    changes = {
+      ['file:///path/to/file.lua'] = {
+        -- array of text edits
+      }
+    }
+  }
+}
+
+if action.edit then
+  vim.lsp.util.apply_workspace_edit(action.edit, 'utf-8')
+end
+```
+
+### Commands
+
+Some actions execute commands instead of edits:
+
+```lua
+-- Commands are executed automatically
+-- See the action structure:
+local action = {
+  title = 'Extract function',
+  command = {
+    command = 'refactor.extract.function',
+    arguments = { ... }
+  }
+}
+```
+
+## Language-Specific Actions
+
+### Rust (rust-analyzer)
+
+```lua
+-- Run clippy
+vim.lsp.buf.code_action({
+  context = { only = { 'source.clippy' } },
+  apply = true
+})
+
+-- Expand macro
+vim.lsp.buf.code_action({
+  context = { only = { 'refactor.expand_macro' } }
+})
+```
+
+### TypeScript/JavaScript
+
+```lua
+-- Add missing import
+vim.lsp.buf.code_action({
+  context = { only = { 'quickfix.addMissingImports' } },
+  apply = true
+})
+
+-- Extract to function
+vim.lsp.buf.code_action({
+  context = { only = { 'refactor.extract.function' } }
+})
+```
+
+### Python
+
+```lua
+-- Auto-import
+vim.lsp.buf.code_action({
+  context = { only = { 'source.addMissingImports' } },
+  apply = true
+})
+```
+
+## Troubleshooting
+
+### No Actions Available
+
+1. Verify the server supports code actions:
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    print(vim.inspect(client.server_capabilities.codeActionProvider))
+  end
+})
+```
+
+2. Check if actions exist for the current context:
+
+```lua
+vim.lsp.buf.code_action({
+  context = {
+    diagnostics = vim.diagnostic.get(0, { lnum = vim.api.nvim_win_get_cursor(0)[1] - 1 })
+  }
+})
+```
+
+### Actions Not Applying
+
+Ensure the action was accepted:
+- Look for errors with `:messages`
+- Check if the buffer was modified (`set nomodifiable` prevents edits)
+
+## API Reference
+
+### vim.lsp.buf.code_action()
+
+```lua
+vim.lsp.buf.code_action(opts)
+```
+
+**Parameters:**
+- `opts` (table|nil):
+  - `context` (table):
+    - `diagnostics` (table[]): LSP diagnostics
+    - `only` (string[]): Filter by action kind
+    - `triggerKind` (integer): Why action was requested
+  - `filter` (function): `function(action, client_id)` predicate
+  - `apply` (boolean): Auto-apply if only one action
+  - `range` (table): Explicit range with `start` and `end`
+
+## Related
+
+- [Diagnostics](/lsp/diagnostics) - View and navigate code problems
+- [Formatting](/lsp/formatting) - Automatic code formatting
+- [LSP Protocol - Code Actions](https://microsoft.github.io/language-server-protocol/specifications/specification-current/#textDocument_codeAction)
